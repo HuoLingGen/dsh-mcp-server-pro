@@ -6,6 +6,11 @@ plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.63.0
+
+- **Package and plugin identity renamed to `dsh-as-mcp-server`.** The npm package, Cordis bundle id, settings namespace, MCP server identity, and stdio command now use the new name. The existing GitHub repository URL, `$DSH_HOME/dsh-as-mcp` token/ownership storage, `DSH_AS_MCP_*` environment variables, status route, bearer realm, and request-id prefixes remain stable for upgrade compatibility.
+- **DSH 0.3 compatibility.** Adapts the agent-tool registry and execution APIs to the 0.3 host contracts, preserves structured tool errors, isolates unavailable agent registries, and records external tool execution traces without invoking a model turn.
+
 ## 0.61.1
 
 - **Settings panel: Claude Code stdio/channel configuration.** Below the HTTP client configuration the

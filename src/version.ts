@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** The MCP server name advertised in the `initialize` result. */
-export const SERVER_NAME = 'dsh-as-mcp'
+export const SERVER_NAME = 'dsh-as-mcp-server'
 
 /** Used only when the manifest cannot be read; never a silent constant in the normal path. */
 const FALLBACK_VERSION = '0.0.0'

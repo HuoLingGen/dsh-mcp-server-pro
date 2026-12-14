@@ -25,7 +25,7 @@ import { installSettingsPagePolicy } from './settings.js'
 import { STATUS_ROUTE, type EndpointStatus } from './status.js'
 
 /** Cordis plugin name. */
-export const name = 'dsh-as-mcp'
+export const name = 'dsh-as-mcp-server'
 
 /**
  * Nothing is a hard dependency.
@@ -112,7 +112,7 @@ export function apply(ctx: Context, config: unknown): void {
       lastGood = readConfig()
     } catch (error) {
       log.warn(
-        '[dsh-as-mcp] ignoring a configuration this plugin cannot serve: %s',
+        '[dsh-as-mcp-server] ignoring a configuration this plugin cannot serve: %s',
         error instanceof Error ? error.message : String(error),
       )
     }
@@ -251,7 +251,7 @@ export function apply(ctx: Context, config: unknown): void {
   }
   // Trace waits for both optional DSH services rather than making them hard plugin dependencies.
   ctx.inject(['tools', 'sessionQuery'], (traceCtx: Context) => {
-    traceCtx.effect(() => installTrace(traceCtx, getConfig), 'dsh-as-mcp external tool trace')
+    traceCtx.effect(() => installTrace(traceCtx, getConfig), 'dsh-as-mcp-server external tool trace')
   })
   // The push feeds read the same driver surface the tools do and publish on the
   // same push object: one event surface, two transports (modern listen streams and
@@ -265,7 +265,7 @@ export function apply(ctx: Context, config: unknown): void {
       feeds.dispose()
       pushes.dispose()
     }
-  }, 'dsh-as-mcp push feeds')
+  }, 'dsh-as-mcp-server push feeds')
   const deps: ToolDeps = { driver, getConfig, connection, status, log, feeds, approvals }
 
   const requestHandler = createRequestHandler({
@@ -339,7 +339,7 @@ export function apply(ctx: Context, config: unknown): void {
           listenError = null
           if (!isLoopbackHost(current.http.host)) {
             log.warn(
-              '[dsh-as-mcp] http.host %s is not a loopback address: the bearer token is the only '
+              '[dsh-as-mcp-server] http.host %s is not a loopback address: the bearer token is the only '
               + 'admission control on this endpoint. Keep it behind a gateway you trust.',
               current.http.host,
             )
@@ -348,7 +348,7 @@ export function apply(ctx: Context, config: unknown): void {
           if (disposed) return
           listenError = error instanceof Error ? error.message : String(error)
           log.error(
-            `[dsh-as-mcp] could not listen on ${current.http.host}:${current.http.port} — ${listenError}. `
+            `[dsh-as-mcp-server] could not listen on ${current.http.host}:${current.http.port} — ${listenError}. `
             + 'Set http.port to a free port, or http.enabled=false to only mount on the DSH web server.',
           )
         }
@@ -365,7 +365,7 @@ export function apply(ctx: Context, config: unknown): void {
           // The same trap is documented at the status-route registration below.
           waitingForWebServer = true
           mountNote = 'waiting for the DSH web server service'
-          log.debug('[dsh-as-mcp] http.mountOnWebServer is set; waiting for the webServer service')
+          log.debug('[dsh-as-mcp-server] http.mountOnWebServer is set; waiting for the webServer service')
         } else {
           unmountFromWebServer = mountOnWebServer({
             webServer,
@@ -390,7 +390,7 @@ export function apply(ctx: Context, config: unknown): void {
       // this with no caller watching.
       if (!disposed) {
         log.error(
-          '[dsh-as-mcp] endpoint reconciliation failed: %s',
+          '[dsh-as-mcp-server] endpoint reconciliation failed: %s',
           error instanceof Error ? error.message : String(error),
         )
       }
@@ -422,7 +422,7 @@ export function apply(ctx: Context, config: unknown): void {
       void reconcile(true)
     })
     return () => off()
-  }, 'dsh-as-mcp web-server wait')
+  }, 'dsh-as-mcp-server web-server wait')
 
   ctx.effect(() => {
     const initial = effectiveToken()
@@ -431,7 +431,7 @@ export function apply(ctx: Context, config: unknown): void {
         // Phrased to avoid a `bearer <word>` pair: DSH's log masker matches that
         // shape and replaces it, which turned this line into "bearer ****" and lost
         // the part that says where the credential came from.
-        '[dsh-as-mcp] credential source: %s. Set auth.token in the plugin row or the settings panel to pin your own value.',
+        '[dsh-as-mcp-server] credential source: %s. Set auth.token in the plugin row or the settings panel to pin your own value.',
         describeTokenSource(initial),
       )
       if (initial.source === 'ephemeral') {
@@ -440,7 +440,7 @@ export function apply(ctx: Context, config: unknown): void {
         // path gets whatever that path really is. Say so loudly — the alternative
         // is an operator staring at a 401 with no stated cause.
         log.warn(
-          '[dsh-as-mcp] no usable token at %s: it is not a regular file (a symlink or a special file), '
+          '[dsh-as-mcp-server] no usable token at %s: it is not a regular file (a symlink or a special file), '
           + 'so it was left alone and a per-process token was minted instead. That token is not '
           + 'persisted and cannot be read from disk, so no client can present it. Remove the object '
           + 'and restart to get a persisted token, or set auth.token to a fixed secret.',
@@ -453,7 +453,7 @@ export function apply(ctx: Context, config: unknown): void {
         // secret would strand an existing deployment, and the token is still a
         // gate — just a weaker one than the default.
         log.warn(
-          '[dsh-as-mcp] the pinned bearer token is shorter than 16 characters. A short token is '
+          '[dsh-as-mcp-server] the pinned bearer token is shorter than 16 characters. A short token is '
           + 'brute-forceable if http.host ever leaves loopback; prefer the generated token '
           + '(clear auth.token) or a long random secret.',
         )
@@ -491,7 +491,7 @@ export function apply(ctx: Context, config: unknown): void {
             build: settingsStatus,
             log,
           }),
-        'dsh-as-mcp status route',
+        'dsh-as-mcp-server status route',
       )
     })
 
@@ -499,7 +499,7 @@ export function apply(ctx: Context, config: unknown): void {
       if (disposed || listener === undefined) return
       const token = effectiveToken()
       log.info(
-        '[dsh-as-mcp] MCP endpoint ready at %s — clients must present the auth header.',
+        '[dsh-as-mcp-server] MCP endpoint ready at %s — clients must present the auth header.',
         listener.url,
       )
       // Two lines, and deliberately no `Bearer <value>` adjacent pair. DSH's own
@@ -508,7 +508,7 @@ export function apply(ctx: Context, config: unknown): void {
       // where the credential lives. The fingerprint is not the secret, so masking
       // it hides the pointer without protecting anything.
       log.info(
-        '[dsh-as-mcp] credential fingerprint %s, %s',
+        '[dsh-as-mcp-server] credential fingerprint %s, %s',
         maskToken(token.token),
         describeTokenSource(token),
       )
@@ -530,7 +530,7 @@ export function apply(ctx: Context, config: unknown): void {
       approvals.dispose()
       await requestHandler.close()
     }
-  }, 'dsh-as-mcp endpoint')
+  }, 'dsh-as-mcp-server endpoint')
 
   // Registered unconditionally so the policy itself can change live: the handler
   // is a pass-through unless the current policy is `allow` and the request
@@ -567,11 +567,11 @@ export function apply(ctx: Context, config: unknown): void {
     return () => {
       off()
     }
-  }, 'dsh-as-mcp approval answerer')
+  }, 'dsh-as-mcp-server approval answerer')
 
   if (entry.approval.guardMutations) {
     log.warn(
-      '[dsh-as-mcp] approval.guardMutations is on — this endpoint\'s own file_write, file_edit, file_delete, '
+      '[dsh-as-mcp-server] approval.guardMutations is on — this endpoint\'s own file_write, file_edit, file_delete, '
       + 'file_move and shell_run calls are held for a connected MCP client to approve (approval_list / '
       + `approval_decide, or an MCP elicitation on a stateful 2025-era session). ${entry.approval.humanTimeoutMs} `
       + 'ms without an answer answers rejected.',
@@ -580,7 +580,7 @@ export function apply(ctx: Context, config: unknown): void {
 
   if (entry.approval.policy === 'allow') {
     log.warn(
-      '[dsh-as-mcp] approval.policy=allow — every approval request raised by a session this plugin '
+      '[dsh-as-mcp-server] approval.policy=allow — every approval request raised by a session this plugin '
       + 'created is approved automatically. Set approval.policy=inherit to disable.',
     )
   }

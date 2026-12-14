@@ -5,7 +5,7 @@
        dark theme. -->
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-dark.png">
-    <img src="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-light.png" width="380" alt="dsh-as-mcp">
+    <img src="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-light.png" width="380" alt="dsh-as-mcp-server">
   </picture>
 </p>
 
@@ -21,8 +21,8 @@
   <a href="https://github.com/topics/dsh-plugin"><img src="https://img.shields.io/badge/DSH-plugin-4B8BBE" alt="DSH plugin"></a>
 </p>
 
-Expose a running **DeepSeek Harness** as an **MCP server**, so any other agent — Claude
-Code, Codex, another DSH, a CI job, your own script — can drive it: create workspaces,
+**dsh-as-mcp-server** exposes a running **DeepSeek Harness (DSH)** instance as an **MCP server**, so any other agent — Claude
+Code, Codex, another DSH, a CI job, or your own script — can drive it: create workspaces,
 start sessions, hand the DSH agent a coding task, read and write files, run commands.
 
 The endpoint runs *inside* the DSH host process, so a session created over MCP is a real
@@ -45,7 +45,7 @@ flowchart LR
 
   subgraph host["DSH host process"]
     direction TB
-    plugin["dsh-as-mcp<br/>(this plugin)"]
+    plugin["dsh-as-mcp-server<br/>(this plugin)"]
     tools["workspace_* · session_*<br/>file_* · shell_* · dsh_tool_*"]
     services["the harness's own services<br/>workspace · session · fs · shell"]
     plugin --> tools --> services
@@ -64,10 +64,10 @@ package from.
 **From npm:**
 
 ```bash
-dsh plugin --profile <name> add dsh-as-mcp
+dsh plugin --profile <name> add dsh-as-mcp-server
 ```
 
-From a source checkout, the equivalent is `pnpm dsh plugin --profile <name> add dsh-as-mcp`.
+From a source checkout, the equivalent is `pnpm dsh plugin --profile <name> add dsh-as-mcp-server`.
 
 **From GitHub:**
 
@@ -90,11 +90,11 @@ releases. On a profile whose pnpm is ≥11.19.0 — DSH 0.2.1-rc.5 bundles 11.28
 
 ```yaml
 allowBuilds:
-  'dsh-as-mcp@git+https://github.com/xiseliuli/dsh-as-mcp.git': true
+  'dsh-as-mcp-server@git+https://github.com/xiseliuli/dsh-as-mcp.git': true
   esbuild: true
 ```
 
-A bare name (`dsh-as-mcp: true`) never approves a git-hosted artifact; pnpm matches on the
+A bare name (`dsh-as-mcp-server: true`) never approves a git-hosted artifact; pnpm matches on the
 identity, not the package name ([pnpm docs](https://pnpm.io/settings/build#allowbuilds)).
 
 On an older pnpm (11.0–11.18) only the exact key works, because approving a tarball-fetched
@@ -115,9 +115,9 @@ repository-URL key above approves any commit from this repository.
 and never run `prepare`:
 
 ```bash
-dsh plugin --profile <name> add dsh-as-mcp
+dsh plugin --profile <name> add dsh-as-mcp-server
 dsh plugin --profile <name> add \
-  https://github.com/xiseliuli/dsh-as-mcp/releases/download/v<version>/dsh-as-mcp-<version>.tgz
+  https://github.com/xiseliuli/dsh-as-mcp/releases/download/v<version>/dsh-as-mcp-server-<version>.tgz
 ```
 
 Git installs also need DSH ≥ `0.1.5-rc.1` ([Compatibility](#compatibility)); an older runtime
@@ -127,7 +127,7 @@ refuses the plugin unless an exact-version exemption is granted with `dsh plugin
 
 ```bash
 pnpm pack
-dsh plugin --profile <name> add /abs/path/to/dsh-as-mcp-<version>.tgz
+dsh plugin --profile <name> add /abs/path/to/dsh-as-mcp-server-<version>.tgz
 ```
 
 Reinstalling from the *same* tarball path silently keeps the previous build — see the warning
@@ -142,12 +142,12 @@ afterwards**: bundle patches are read at boot, not hot-reloaded.
 Confirm the layer composed:
 
 ```bash
-dsh --profile <name> --dump-config | grep -A 30 '# == dsh-as-mcp'
+dsh --profile <name> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
 ```
 
 **For publishers:** tag the GitHub repository with the topic `dsh-plugin` — that is what plugin
 discovery keys on — and keep npm's `latest` dist-tag pointed at an exact, stable version (no
-prerelease, no range), since that is what `dsh plugin add dsh-as-mcp` resolves.
+prerelease, no range), since that is what `dsh plugin add dsh-as-mcp-server` resolves.
 
 ## Connect a client
 
@@ -156,6 +156,9 @@ Every request needs a bearer token. It is resolved in this order:
 1. `auth.token` in the plugin config;
 2. `$DSH_HOME/dsh-as-mcp/token`;
 3. otherwise generated and persisted there on first run, with mode `0600`.
+
+The on-disk directory deliberately keeps the legacy `dsh-as-mcp` name so upgrades preserve
+existing tokens and owned-session records. Do not rename it to `dsh-as-mcp-server`.
 
 The default endpoint is `http://127.0.0.1:8790/mcp`.
 
@@ -190,14 +193,14 @@ endpoint over HTTP:
   "mcpServers": {
     "dsh": {
       "command": "npx",
-      "args": ["-y", "dsh-as-mcp"],
+      "args": ["-y", "dsh-as-mcp-server"],
       "env": { "DSH_AS_MCP_TOKEN": "<token>" }
     }
   }
 }
 ```
 
-`dsh-as-mcp --help` prints the endpoint and token state it will use. The bridge sends a token
+`dsh-as-mcp-server --help` prints the endpoint and token state it will use. The bridge sends a token
 read from the token file to loopback endpoints only; pointing `DSH_AS_MCP_URL` off-host requires
 setting `DSH_AS_MCP_TOKEN` explicitly, so a copied client config cannot quietly exfiltrate the
 machine-local credential. "Loopback" means an exact match — `localhost`, `::1`, or a literal
@@ -885,7 +888,7 @@ loaded modules, so editing `lib/` needs a restart regardless.
 ### If the app will not start afterwards
 
 Reset `~/.dsh/profiles/desktop/cordis.patch.yml` to `[]` and the plugin takes no part in startup.
-To remove it entirely: `cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp`.
+To remove it entirely: `cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server`.
 
 ### 1. Pack it and install into the desktop profile
 
@@ -893,7 +896,7 @@ To remove it entirely: `cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp`.
 cd /path/to/dsh-as-mcp && pnpm pack --pack-destination /tmp
 
 # raw pnpm, bypassing the CLI's reserved-profile guard
-cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-0.1.0.tgz
+cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-server-0.1.0.tgz
 ```
 
 > **Reinstalling over an existing install: change the tarball path.**
@@ -903,16 +906,16 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-0.1.0.tgz
 > filename and the spec string changes with it:
 >
 > ```bash
-> TARBALL=/tmp/dsh-as-mcp-$(date +%s).tgz
+> TARBALL=/tmp/dsh-as-mcp-server-$(date +%s).tgz
 > cd /path/to/dsh-as-mcp && pnpm pack --pack-destination "$(dirname $TARBALL)"
-> mv /tmp/dsh-as-mcp-0.1.0.tgz "$TARBALL"
-> cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp && pnpm add "$TARBALL"
+> mv /tmp/dsh-as-mcp-server-0.1.0.tgz "$TARBALL"
+> cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server && pnpm add "$TARBALL"
 > ```
 >
 > Then confirm the bytes actually match, or you are testing the old build:
 >
 > ```bash
-> wc -c ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/lib/index.js \
+> wc -c ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/lib/index.js \
 >       /path/to/dsh-as-mcp/lib/index.js
 > ```
 
@@ -922,8 +925,8 @@ Edit `~/.dsh/profiles/desktop/cordis.patch.yml` (replace the `[]`):
 
 ```yaml
 - insert:
-    - id: dsh-as-mcp
-      name: dsh-as-mcp
+    - id: dsh-as-mcp-server
+      name: dsh-as-mcp-server
       config:
         http:
           enabled: true
@@ -939,24 +942,24 @@ Edit `~/.dsh/profiles/desktop/cordis.patch.yml` (replace the `[]`):
 
 Then **restart DSH Desktop** to mount the plugin.
 
-> ⚠️ **Do not also add `dsh-as-mcp` to `dsh.profile.bundles`.** The bundle contributes its own
+> ⚠️ **Do not also add `dsh-as-mcp-server` to `dsh.profile.bundles`.** The bundle contributes its own
 > row, so the composed result carries **two rows sharing one id** (`dsh --profile <name>
 > --dump-config` shows both). Use the patch layer or the bundle list, never both. Switch to the
 > bundle route via `dsh plugin add` when you want it to persist across restarts.
 >
 > This is worse than a duplicated row: **every write from the settings panel is refused**, with
-> `Configuration for "dsh-as-mcp" is overridden by a home patch or command-line overlay`. DSH's
+> `Configuration for "dsh-as-mcp-server" is overridden by a home patch or command-line overlay`. DSH's
 > config editor validates an edit against the *first* composed row while the Loader applies the
 > *last*, so with two rows they never agree and nothing is ever persisted. The panel only says
 > `Write failed; the host state was re-read. Please retry.` — which reads like a transient
 > failure, not a composition mistake. If you are on the bundle route, delete the hand-written
-> `- insert:` row; if you are on the patch route, remove `dsh-as-mcp` from
+> `- insert:` row; if you are on the patch route, remove `dsh-as-mcp-server` from
 > `dsh.profile.bundles`.
 
 ### 3. Smoke-test it
 
 ```bash
-node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs
+node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs
 ```
 
 It reads `<DSH_HOME>/dsh-as-mcp/token`, shakes hands, lists tools, calls `dsh_info` to report which
@@ -967,14 +970,14 @@ For one real round trip (temp workspace → session → hand the DSH agent a tas
 its tool calls, and the tokens it spent, then read the same total back through `session_usage`):
 
 ```bash
-node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs \
+node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs \
   --prompt "In the current workspace create hello.txt containing hi, then read it back to confirm"
 ```
 
 ### 4. Uninstall
 
 Reset `~/.dsh/profiles/desktop/cordis.patch.yml` to `[]` and restart, and the plugin no longer
-mounts. To remove it entirely: `cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp`.
+mounts. To remove it entirely: `cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server`.
 
 ## Configuration
 
@@ -984,8 +987,8 @@ it — restate every key you still want. Unknown keys are rejected at boot with 
 key named, because a silently ignored typo means your override is not being applied.
 
 ```yaml
-- id: dsh-as-mcp
-  name: dsh-as-mcp
+- id: dsh-as-mcp-server
+  name: dsh-as-mcp-server
   config:
     http:
       enabled: true          # plugin-owned listener
@@ -1001,6 +1004,7 @@ key named, because a silently ignored typo means your override is not being appl
     tools:
       workspace: true
       session: true
+      sessionPrompt: true
       files: true
       shell: true
       agentTools: true       # dsh_tool_list / dsh_tool_call: direct Agent tools, no model turn
@@ -1012,8 +1016,7 @@ key named, because a silently ignored typo means your override is not being appl
       includePluginTools: true
       pluginAllow: []        # per-plugin-tool enable overrides
       pluginDeny: []         # per-plugin-tool blocks; highest priority
-      policy:
-        blacklist: false     # false = built-in allow-list mode; true = built-in block-list mode
+      policy: { blacklist: false }     # false = built-in allow-list mode; true = built-in block-list mode
     skills:
       default: allow         # allow | deny, independent from Agent tool policy
       deny: []               # visual Skill blacklist in the settings panel
@@ -1062,7 +1065,7 @@ once a second, not batched at the end) and cancellation notifications stop the t
 ## Settings panel
 
 Where the host mounts a settings service — DSH Desktop and `dsh web` both do — the plugin
-contributes an **MCP server** section to the settings panel. It edits the same `dsh-as-mcp`
+contributes an **MCP server** section to the settings panel. It edits the same `dsh-as-mcp-server`
 namespace the configuration above fills, so the panel and the file are two views of one
 value, not two copies.
 
@@ -1075,7 +1078,7 @@ only while the host serves this entry's form, exactly like the settings section;
 Plugins page declares no such seat simply shows no cell, and the settings entry is unaffected.
 
 Below the HTTP client configuration, the panel also offers a copyable Claude Code **stdio · channel** configuration
-(`npx -y dsh-as-mcp@<version> --channel`) and its `claude --dangerously-load-development-channels server:dsh`
+(`npx -y dsh-as-mcp-server@<version> --channel`) and its `claude --dangerously-load-development-channels server:dsh`
 launch command; see *Claude Code channel* above.
 
 The panel includes a live Agent tool catalogue. Built-in tools and `local@...` plugin tools are labelled separately and each can be set to **Enabled**, **Default**, or **Blocked**. The catalogue is a union of currently live Agent scopes; a plugin tool appears after an Agent using its preset has registered it. `agentTools.includePluginTools` controls whether plugin tools are included. For each plugin tool, **Default** means neither list contains its name, so it inherits the live DSH Agent scope; **Enabled** adds it to `pluginAllow`; **Blocked** adds it to `pluginDeny`, which wins. Built-in tools use `agentTools.policy.blacklist`: `false` (the default) is allow-list mode, while `true` is block-list mode. Explicit deny still wins in both modes.
@@ -1148,11 +1151,12 @@ but a deployment can switch the capability off.
 
 ## Compatibility
 
-- **Harness** ≥ `0.1.5-rc.1`, declared as `peerDependencies["@deepseek-ai/dsh"]:
-  ">=0.1.5-rc.1"` with no upper bound. DSH's plugin loader reads that range straight from the
-  manifest and semver-checks it against the single running runtime version (prereleases
-  included) *before* the plugin is imported; an incompatible install is refused unless the host
-  grants an exact-version exemption (`dsh plugin allow-version`).
+- **Harness** `>=0.1.5-rc.1 <0.4.0-0`, declared as
+  `peerDependencies["@deepseek-ai/dsh"]`. This preserves the previous `0.1.5-rc.1` minimum and
+  admits the DSH `0.3.0-rc.2` target, while deliberately withholding admission to the unverified
+  0.4.0 prerelease line. DSH's plugin loader checks this peer range (prereleases included) before the
+  plugin is imported; an incompatible install is refused unless the host grants an exact-version
+  exemption (`dsh plugin allow-version`).
 - **Node** `^22.19.0 || >=24.0.0`.
 - **MCP protocol eras.** One URL serves both the modern 2026-07-28 per-request protocol
   (`server/discover`, self-contained requests) and the 2025-era Streamable HTTP flow
@@ -1182,13 +1186,25 @@ but a deployment can switch the capability off.
   being served; a host whose Plugins page declares none shows no configuration cell there, and
   the settings section keeps working unchanged. The seat is keyed by the bundle's package name,
   which is what the page dispatches — a different key would render nothing, silently.
-- **0.2.2's tool-execution contract is auto-detected.** DSH 0.2.2 replaced
-  `ctx.tools.execute`'s single-call input/output with a batch contract (raw calls with JSON-string
-  arguments in, a `{ results }` batch out), which made `dsh_tool_call` fail with "Tool batch
-  execution failed" while `dsh_tool_list` kept working. The driver now tells the two shapes apart
-  by `tools.resolve` (shipped together with the batch executor), sends one call in the right
-  envelope, and unwraps its result, so the same build works on ≤0.1.7 and 0.2.2+; the allow-list
-  and scope checks run before either path.
+- **DSH 0.3.0's tool-registry API is supported.** DSH 0.3.0 replaced the old
+  `ctx.tools.schemas(scope)` listing surface with `ctx.tools.getAll(scope)`, which returns the
+  definitions visible through the Agent's selected root registry. The driver prefers `getAll` and
+  retains `definitions`/`schemas` fallbacks for earlier host generations. DSH 0.2.2+ and 0.3.0
+  both use batch execution; the driver detects the batch contract through `getAll` on 0.3.0 or
+  `resolve` on 0.2.2, sends one raw call with JSON-string arguments, and unwraps its matching
+  result. The ≤0.1.7 single-call path remains supported. Listing and execution both apply the
+  endpoint allow/deny policy on top of the named Agent's own DSH scope. A missing Agent root is
+  reported per scope; the catalog counts unavailable Agents and never falls back to an unscoped
+  deployment registry. In a PTC Agent scope, DSH exposes only
+  `run_code`; the default allow-list excludes it, so this bridge does not bypass PTC by invoking
+  program-bound tools directly.
+- **External tool calls remain auditable on DSH 0.3.** The 0.3 batch executor omits its
+  normal root `tool/call` and `tool/result` events when a programmatic call has no committed
+  model-step log. This plugin deliberately does not invent a turn/step identity: its
+  `tools/execute` hook uses `Agent.runMaintenance` and `Session.append` to record a separate
+  `MCP-外部调用` turn, including structured failure identity when DSH supplies it. No model
+  turn is started.
+
 - **0.2.2 removed `sessionController.inspect`.** Log reads now prefer `sessionQuery`, keep using
   `inspect` on ≤0.1.7, and on 0.2.2 fall back to the controller's `events` message-aligned pages —
   enough for "what is open now" and for the transcript, though a bounded page can cover less of a
@@ -1436,8 +1452,8 @@ prerelease.
 **After a release, verify it actually installs:**
 
 ```bash
-dsh plugin --profile <name> add dsh-as-mcp
-dsh --profile <name> --dump-config | grep -A 30 '# == dsh-as-mcp'
+dsh plugin --profile <name> add dsh-as-mcp-server
+dsh --profile <name> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
 ```
 
 That is the same install/verify pair from "Install" above, run against the version that just

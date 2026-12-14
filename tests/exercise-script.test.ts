@@ -66,7 +66,7 @@ describe('scripts/exercise.mjs', { timeout: 30_000, retry: 1 }, () => {
   it('describes itself and the LLM cost on --help without touching the network', async () => {
     const { code, stdout, stderr } = await runExercise(['--help'], { DSH_AS_MCP_URL: 'http://127.0.0.1:1/mcp' })
     expect(code).toBe(0)
-    expect(stdout).toContain('Full acceptance run against a live dsh-as-mcp endpoint')
+    expect(stdout).toContain('Full acceptance run against a live dsh-as-mcp-server endpoint')
     expect(stdout.toLowerCase()).toContain('real llm calls')
     expect(stdout.toLowerCase()).toContain('costs real money')
     // --help must exit before the endpoint is even resolved, let alone printed.

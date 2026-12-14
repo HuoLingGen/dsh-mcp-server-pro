@@ -38,6 +38,7 @@ import {
   type DshLlmRegistry,
   type DshPermissionPresets,
   type DshToolRegistry,
+  type DshToolSchema,
   type DshShellExecution,
   type DshShellExecutor,
   type DshShellProcess,
@@ -49,6 +50,7 @@ import {
   type DshToolBatchInput,
   type DshToolExecutionInput,
   type DshToolExecutionResult,
+  type DshToolErrorInfo,
   DshCommandDescriptor,
   DshCommandService,
   DshGoalActivation,
@@ -1256,7 +1258,7 @@ export class DshDriver {
     this.ownedSessions.add(sessionId)
     if (!saveOwnedSessions([...this.ownedSessions])) {
       this.log.debug(
-        '[dsh-as-mcp] could not persist the owned-session record; ownership of %s lasts until this process restarts',
+        '[dsh-as-mcp-server] could not persist the owned-session record; ownership of %s lasts until this process restarts',
         sessionId,
       )
     }
@@ -1894,7 +1896,7 @@ export class DshDriver {
       return { approvalPolicy: 'never' }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      this.log.warn('[dsh-as-mcp] could not apply the approval policy to session %s: %s', sessionId, reason)
+      this.log.warn('[dsh-as-mcp-server] could not apply the approval policy to session %s: %s', sessionId, reason)
       return { approvalPolicyError: `approval.policy is "allow" but switching it failed: ${reason}` }
     }
   }
@@ -3357,7 +3359,7 @@ export class DshDriver {
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         worktreeError = `the session was created, but its worktree was not: ${reason}`
-        this.log.warn('[dsh-as-mcp] session %s was created without its requested worktree: %s', created.sessionId, reason)
+        this.log.warn('[dsh-as-mcp-server] session %s was created without its requested worktree: %s', created.sessionId, reason)
       }
     }
 
@@ -3380,7 +3382,7 @@ export class DshDriver {
         const reason = error instanceof Error ? error.message : String(error)
         modelSelectionError = this.modelFailureMessage(provider, model, reason)
         this.log.warn(
-          '[dsh-as-mcp] session %s was created but the requested model %s/%s could not be selected: %s',
+          '[dsh-as-mcp-server] session %s was created but the requested model %s/%s could not be selected: %s',
           created.sessionId,
           provider,
           model,
@@ -3396,7 +3398,7 @@ export class DshDriver {
         'without its counterpart, so no route was selected',
         'pass provider and model together to session_create, or set both in the session settings',
       ].join('; ')
-      this.log.warn('[dsh-as-mcp] %s', modelSelectionError)
+      this.log.warn('[dsh-as-mcp-server] %s', modelSelectionError)
     }
 
     const approval = await this.applyApprovalPolicy(created.sessionId)
@@ -3701,7 +3703,7 @@ export class DshDriver {
         if (typeof title === 'string' && title !== '') titles.set(sessionId, title)
       } catch (error) {
         this.log.debug(
-          '[dsh-as-mcp] could not read the title of session %s: %s',
+          '[dsh-as-mcp-server] could not read the title of session %s: %s',
           sessionId,
           error instanceof Error ? error.message : String(error),
         )
@@ -3905,7 +3907,7 @@ export class DshDriver {
         return value?.values
       } catch (error) {
         this.log.debug(
-          '[dsh-as-mcp] could not read the projections of session %s: %s',
+          '[dsh-as-mcp-server] could not read the projections of session %s: %s',
           sessionId,
           error instanceof Error ? error.message : String(error),
         )
@@ -3919,7 +3921,7 @@ export class DshDriver {
       observation = await read.call(query, sessionId, { projectionMode: 'all' })
     } catch (error) {
       this.log.debug(
-        '[dsh-as-mcp] could not observe session %s for its projections: %s',
+        '[dsh-as-mcp-server] could not observe session %s for its projections: %s',
         sessionId,
         error instanceof Error ? error.message : String(error),
       )
@@ -4053,7 +4055,7 @@ export class DshDriver {
           )
         }
         this.log.debug(
-          '[dsh-as-mcp] reusing the already-admitted prompt %s on session %s',
+          '[dsh-as-mcp-server] reusing the already-admitted prompt %s on session %s',
           requestId,
           request.sessionId,
         )
@@ -4149,7 +4151,7 @@ export class DshDriver {
           // The wait outlives the log only if it is not told: report the condition
           // instead of surfacing a bare ENOENT after the caller's timeout.
           const reason = error instanceof Error ? error.message : String(error)
-          this.log.warn('[dsh-as-mcp] session %s became unreadable while waiting: %s', request.sessionId, reason)
+          this.log.warn('[dsh-as-mcp-server] session %s became unreadable while waiting: %s', request.sessionId, reason)
           return await this.settledReply(
             request.sessionId,
             emptyTurnSummary(),
@@ -4281,7 +4283,7 @@ export class DshDriver {
     const controller = new AbortController()
     this.settlementWatches.set(requestId, controller)
     this.log.debug(
-      '[dsh-as-mcp] watching session %s turn %s for a settlement push',
+      '[dsh-as-mcp-server] watching session %s turn %s for a settlement push',
       request.sessionId,
       requestId,
     )
@@ -4305,7 +4307,7 @@ export class DshDriver {
     }).catch((error: unknown) => {
       // A lost notification is not a failed turn: the client can still poll.
       this.log.warn(
-        '[dsh-as-mcp] settlement watch for session %s failed: %s',
+        '[dsh-as-mcp-server] settlement watch for session %s failed: %s',
         request.sessionId,
         error instanceof Error ? error.message : String(error),
       )
@@ -4410,7 +4412,7 @@ export class DshDriver {
       const reason = error instanceof Error ? error.message : String(error)
       // Logged at warn, not debug: a caller is about to be told "no usage", and
       // the operator should be able to see why without a repro.
-      this.log.warn('[dsh-as-mcp] could not read usage for session %s: %s', sessionId, reason)
+      this.log.warn('[dsh-as-mcp-server] could not read usage for session %s: %s', sessionId, reason)
       return { ok: false, reason }
     }
   }
@@ -4731,7 +4733,7 @@ export class DshDriver {
       cwd = cut.cwd
     } catch (error) {
       this.log.debug(
-        '[dsh-as-mcp] could not read the fork cut of %s: %s',
+        '[dsh-as-mcp-server] could not read the fork cut of %s: %s',
         child.sessionId,
         error instanceof Error ? error.message : String(error),
       )
@@ -5104,7 +5106,7 @@ export class DshDriver {
         // real errors rather than only the last one's context-free message.
         failures.push(error)
         this.log.debug(
-          '[dsh-as-mcp] could not observe session %s for usage, falling back to its log: %s',
+          '[dsh-as-mcp-server] could not observe session %s for usage, falling back to its log: %s',
           sessionId,
           error instanceof Error ? error.message : String(error),
         )
@@ -5667,13 +5669,24 @@ export class DshDriver {
   listAgentToolCatalog(): {
     tools: { name: string; description: string; source: 'builtin' | 'plugin'; scopes: number }[]
     agentsScanned: number
+    /** Live Agents whose selected root registry was unavailable or invalid. */
+    agentsUnavailable: number
   } {
     const registry = this.toolRegistry()
     const agents = this.agentRegistry()?.list?.() ?? []
-    if (registry === undefined) return { tools: [], agentsScanned: agents.length }
+    if (registry === undefined) return { tools: [], agentsScanned: agents.length, agentsUnavailable: 0 }
     const catalog = new Map<string, { name: string; description: string; source: 'builtin' | 'plugin'; scopes: number }>()
+    let agentsUnavailable = 0
     for (const agent of agents) {
-      for (const schema of registry.schemas(agent) ?? []) {
+      let visible: readonly DshToolSchema[]
+      try {
+        visible = toolSchemasOf(registry, agent)
+      } catch (error) {
+        if (!isToolRegistryScopeError(error)) throw error
+        agentsUnavailable += 1
+        continue
+      }
+      for (const schema of visible) {
         const existing = catalog.get(schema.name)
         if (existing === undefined) {
           catalog.set(schema.name, {
@@ -5690,6 +5703,7 @@ export class DshDriver {
     return {
       tools: [...catalog.values()].sort((left, right) => left.name.localeCompare(right.name)),
       agentsScanned: agents.length,
+      agentsUnavailable,
     }
   }
 
@@ -5702,7 +5716,26 @@ export class DshDriver {
   }> {
     const registry = this.requireToolRegistry()
     const { agent, scopeError } = await this.resolveScope(request.sessionId)
-    const visible = registry.schemas(agent) ?? []
+    if (agent === undefined) {
+      // Never query the unscoped root: DSH 0.3 may expose a deployment registry
+      // there, and an invalid session must not inherit that unrelated toolbox.
+      return {
+        tools: [],
+        sessionId: request.sessionId,
+        ...(scopeError === undefined ? {} : { scopeError }),
+      }
+    }
+    let visible: readonly DshToolSchema[]
+    try {
+      visible = toolSchemasOf(registry, agent)
+    } catch (error) {
+      if (!isToolRegistryScopeError(error)) throw error
+      return {
+        tools: [],
+        sessionId: request.sessionId,
+        scopeError: `session "${request.sessionId}" has no usable DSH tool registry: ${error instanceof Error ? error.message : String(error)}`,
+      }
+    }
     const tools = visible
       .filter((schema) => this.isAgentToolAllowed(schema.name))
       .map((schema) => ({
@@ -5754,6 +5787,8 @@ export class DshDriver {
     /** True when `text` was cut to the cap and `value` was omitted. */
     truncated?: boolean
     error?: string
+    /** DSH 0.3+ structured failure identity, when the tool pipeline supplies it. */
+    errorInfo?: DshToolErrorInfo
   }> {
     const registry = this.requireToolRegistry()
     if (!this.isAgentToolAllowed(request.name)) {
@@ -5811,6 +5846,7 @@ export class DshDriver {
             ? `tool call aborted after ${request.timeoutMs}ms because timeoutMs elapsed; `
               + 'the call may still be running in the session'
             : truncateText(result.error.message, 2_000),
+          ...(result.error.info === undefined ? {} : { errorInfo: result.error.info }),
         }
       }
       return {
@@ -5843,11 +5879,10 @@ export class DshDriver {
    * — and receives `{results: [{callId, result}]}`. Through 0.1.x the same member
    * took one `ToolExecutionInput` and answered one `ToolExecutionResult`.
    *
-   * The two shapes are told apart by `tools.resolve`, which shipped in the same
-   * release as the batch executor. Without that marker the legacy path runs, so
-   * both versions reach this method's single return type. This is the difference
-   * that made `dsh_tool_call` fail outright on 0.2.2 ("Tool batch execution
-   * failed") while its listing kept working: only the execution shape changed.
+   * DSH 0.2.2 changed the executor to batches and exposed `tools.resolve` as a
+   * marker. DSH 0.3.0 replaced the old `schemas()` listing surface with
+   * `getAll(scope)` while retaining batch execution. Detect either generation's
+   * batch marker so the 0.3 registry never receives the legacy single-call shape.
    */
   private async executeAgentTool(
     registry: DshToolRegistry,
@@ -5859,7 +5894,9 @@ export class DshDriver {
     },
   ): Promise<DshToolExecutionResult> {
     const callId = `dsh-as-mcp-${randomUUID()}`
-    if (typeof registry.resolve !== 'function') {
+    if (typeof registry.resolve !== 'function'
+      && typeof registry.getAll !== 'function'
+      && typeof registry.definitions !== 'function') {
       return await registry.execute({
         callId,
         name: call.name,
@@ -5868,6 +5905,10 @@ export class DshDriver {
         signal: call.signal,
       } satisfies DshToolExecutionInput) as DshToolExecutionResult
     }
+    // This is a programmatic call, not a model step, so DSH 0.3 must not be
+    // given a fabricated { turn, step } log identity. Its ToolsService therefore
+    // omits root tool/call and tool/result events; installTrace wraps tools/execute
+    // and appends a separate external-call turn through Agent.runMaintenance.
     const output = await registry.execute({
       calls: [{
         type: 'tool-call',
@@ -5893,6 +5934,7 @@ export class DshDriver {
       if (!policy.includePluginTools || policy.pluginDeny.includes(name)) return false
       return true
     }
+    if (policy.deny.includes(name)) return false
     if (policy.policy.blacklist) return true
     return policy.allow.includes(name)
   }
@@ -5915,13 +5957,9 @@ export class DshDriver {
     scopeError?: string
   }> {
     if (typeof sessionId !== 'string' || sessionId === '') {
-      // There is no agentless toolbox to fall back to, so a missing session is an
-      // error rather than an empty result. Tools are registered into the scope of
-      // the context that registers them (`ToolRuntime.register` →
-      // `layers.effect(ctx, …)`), and every tool package ships inside an agent
-      // preset, so the global layer is empty by construction: an unscoped
-      // `schemas()` really does report zero tools, and an unscoped `execute`
-      // answers `unknown tool`. Measured, not assumed.
+      // A deployment may expose an unscoped root, but it is never a fallback for
+      // a missing session. DSH 0.3 selects tool roots per Agent; keep this failure
+      // explicit so callers cannot inherit another Agent's or deployment's toolbox.
       throw new Error(
         'sessionId is required: DSH registers its tools inside an agent scope, so there is no '
         + 'deployment-wide toolbox to act on. Pass the session that should own this call — create '
@@ -6362,7 +6400,7 @@ export class DshDriver {
         // directory itself, so the caller sees that something is there and that
         // its contents could not be read.
         this.log.debug(
-          '[dsh-as-mcp] could not list %s while walking recursively: %s',
+          '[dsh-as-mcp-server] could not list %s while walking recursively: %s',
           current.prefix === '' ? root : current.prefix,
           error instanceof Error ? error.message : String(error),
         )
@@ -6518,14 +6556,14 @@ export class DshDriver {
     if (request.timeoutMs !== undefined) {
       job.timer = setTimeout(() => {
         this.log.warn(
-          '[dsh-as-mcp] background job %s exceeded its %d ms watchdog; killing it',
+          '[dsh-as-mcp-server] background job %s exceeded its %d ms watchdog; killing it',
           jobId,
           request.timeoutMs,
         )
         try {
           handle.kill()
         } catch (error) {
-          this.log.warn('[dsh-as-mcp] could not kill background job %s: %s', jobId, error)
+          this.log.warn('[dsh-as-mcp-server] could not kill background job %s: %s', jobId, error)
         }
       }, request.timeoutMs)
       // A watchdog must not keep the host process alive on its own.
@@ -6629,7 +6667,7 @@ export class DshDriver {
     try {
       killed = job.handle.kill()
     } catch (error) {
-      this.log.warn('[dsh-as-mcp] could not kill background job %s: %s', job.jobId, error)
+      this.log.warn('[dsh-as-mcp-server] could not kill background job %s: %s', job.jobId, error)
     }
     const waitMs = Math.max(0, request.waitMs ?? 2_000)
     if (job.handle.done !== undefined && job.handle.status === 'running') {
@@ -6652,7 +6690,7 @@ export class DshDriver {
       read = job.handle.readOutput()
     } catch (error) {
       this.log.debug(
-        '[dsh-as-mcp] could not read output of background job %s: %s',
+        '[dsh-as-mcp-server] could not read output of background job %s: %s',
         job.jobId,
         error instanceof Error ? error.message : String(error),
       )
@@ -7388,6 +7426,36 @@ function toolBatchResultOf(output: unknown): DshToolExecutionResult {
   }
   return result as DshToolExecutionResult
 }
+
+/**
+ * Read the tool definitions visible to one Agent across DSH API generations.
+ *
+ * DSH 0.3.0 exposes the selected root registry through getAll(scope). Earlier
+ * builds used definitions(scope) or schemas(scope). Prefer the current API and
+ * fail explicitly if no supported listing surface exists.
+ */
+function toolSchemasOf(registry: DshToolRegistry, scope?: unknown): readonly DshToolSchema[] {
+  const definitions = typeof registry.getAll === 'function'
+    ? registry.getAll(scope)
+    : typeof registry.definitions === 'function'
+      ? registry.definitions(scope)
+      : typeof registry.schemas === 'function'
+        ? registry.schemas(scope)
+        : undefined
+  if (!Array.isArray(definitions)) {
+    throw new Error('the harness tool registry exposes none of getAll(), definitions(), or schemas()')
+  }
+  return definitions
+}
+
+/** DSH 0.3 root lookup failures are expected for an Agent without a usable root. */
+function isToolRegistryScopeError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false
+  const code = (error as { readonly code?: unknown }).code
+  return code === 'TOOL_REGISTRY_UNAVAILABLE' || code === 'INVALID_TOOL_COMPOSITION'
+}
+
+
 
 /**
  * Pick the two session views this plugin reports out of a projection value map.

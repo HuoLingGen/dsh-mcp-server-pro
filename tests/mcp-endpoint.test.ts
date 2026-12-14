@@ -89,7 +89,7 @@ describe('MCP Streamable HTTP endpoint', () => {
     const body = (await readJsonRpc(response, 1)) as {
       result?: { serverInfo?: { name?: string }; protocolVersion?: string }
     }
-    expect(body.result?.serverInfo?.name).toBe('dsh-as-mcp')
+    expect(body.result?.serverInfo?.name).toBe('dsh-as-mcp-server')
     expect(typeof body.result?.protocolVersion).toBe('string')
   })
 
@@ -724,6 +724,8 @@ describe('MCP Streamable HTTP endpoint', () => {
         for (const name of groups[group] as string[]) expect(names).not.toContain(name)
         for (const [other, otherNames] of Object.entries(groups)) {
           if (other === group) continue
+          // session_prompt is also gated by the parent session group.
+          if (group === 'session' && other === 'sessionPrompt') continue
           for (const name of otherNames) expect(names).toContain(name)
         }
         expect(names).toContain('dsh_info')

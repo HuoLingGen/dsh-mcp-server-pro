@@ -691,7 +691,7 @@ function localInitializeResult() {
   return withChannel({
     protocolVersion: LEGACY_PROTOCOL_VERSION,
     capabilities: { tools: {}, resources: {} },
-    serverInfo: { name: 'dsh-as-mcp', version: packageVersion() },
+    serverInfo: { name: 'dsh-as-mcp-server', version: packageVersion() },
   })
 }
 
@@ -855,7 +855,7 @@ async function handleLine(line) {
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   process.stdout.write(
-    'dsh-as-mcp — stdio ⇄ Streamable HTTP bridge\n\n'
+    'dsh-as-mcp-server — stdio ⇄ Streamable HTTP bridge\n\n'
     + `Endpoint: ${endpoint}\n`
     + `Token:    ${token ? 'set' : `NOT SET — run DSH once, or set DSH_AS_MCP_TOKEN (expected at ${tokenFilePath()})`}\n\n`
     + 'Environment:\n'

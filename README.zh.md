@@ -4,7 +4,7 @@
        在 GitHub 暗色主题下会看不见。 -->
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-dark.png">
-    <img src="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-light.png" width="380" alt="dsh-as-mcp">
+    <img src="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-light.png" width="380" alt="dsh-as-mcp-server">
   </picture>
 </p>
 
@@ -20,7 +20,7 @@
   <a href="https://github.com/topics/dsh-plugin"><img src="https://img.shields.io/badge/DSH-plugin-4B8BBE" alt="DSH 插件"></a>
 </p>
 
-把一个正在运行的 **DeepSeek Harness** 暴露成 **MCP 服务**，让别的 agent —— Claude Code、
+**dsh-as-mcp-server** 将正在运行的 **DeepSeek Harness（DSH）** 暴露为 **MCP 服务**，让别的 agent —— Claude Code、
 Codex、另一个 DSH、CI 任务、你自己写的脚本 —— 都能驱动它：创建工作区、新建会话、把编码
 任务交给 DSH 的 agent、读写文件、执行命令。
 
@@ -65,7 +65,7 @@ DSH 是本地执行层，ChatGPT 是唯一决策大脑。使用前必须查询 d
 - 多次连续的远程工具调用可以记录在同一个会话轮次和步骤中，避免每次调用都变成互不相关的孤立记录。
 - 轨迹记录功能可以独立开关；关闭后停止记录，并且不再提供用于写入外部消息的 `dsh_print_message` 工具。
 
-**一句话概括：Web ChatGPT 负责思考和决策，dsh-as-mcp 负责把决策安全地交给本机 DSH 工具执行，并把真实执行轨迹带回 DSH 会话。**
+**一句话概括：Web ChatGPT 负责思考和决策，dsh-as-mcp-server 负责把决策安全地交给本机 DSH 工具执行，并把真实执行轨迹带回 DSH 会话。**
 
 ## 工作原理
 
@@ -82,7 +82,7 @@ flowchart LR
 
   subgraph host["DSH 宿主进程"]
     direction TB
-    plugin["dsh-as-mcp<br/>（本插件）"]
+    plugin["dsh-as-mcp-server<br/>（本插件）"]
     tools["workspace_* · session_*<br/>file_* · shell_* · dsh_tool_*"]
     services["harness 自己的服务<br/>workspace · session · fs · shell"]
     plugin --> tools --> services
@@ -100,10 +100,10 @@ flowchart LR
 **从 npm：**
 
 ```bash
-dsh plugin --profile <名称> add dsh-as-mcp
+dsh plugin --profile <名称> add dsh-as-mcp-server
 ```
 
-从源码 checkout 里跑，等价命令是 `pnpm dsh plugin --profile <名称> add dsh-as-mcp`。
+从源码 checkout 里跑，等价命令是 `pnpm dsh plugin --profile <名称> add dsh-as-mcp-server`。
 
 **从 GitHub：**
 
@@ -124,11 +124,11 @@ profile 的 `pnpm-workspace.yaml`（`~/.dsh/profiles/<名称>/pnpm-workspace.yam
 
 ```yaml
 allowBuilds:
-  'dsh-as-mcp@git+https://github.com/xiseliuli/dsh-as-mcp.git': true
+  'dsh-as-mcp-server@git+https://github.com/xiseliuli/dsh-as-mcp.git': true
   esbuild: true
 ```
 
-裸包名（`dsh-as-mcp: true`）永远不会放行 git 托管产物：pnpm 认的是带来源的身份，不是包名
+裸包名（`dsh-as-mcp-server: true`）永远不会放行 git 托管产物：pnpm 认的是带来源的身份，不是包名
 （[pnpm 文档](https://pnpm.io/settings/build#allowbuilds)）。
 
 更早的 pnpm（11.0–11.18）只认精确 key，因为「按仓库 URL 放行 tarball 形式的 `github:` 依赖」是
@@ -146,9 +146,9 @@ allowBuilds:
 **不想放行构建**，就装已经构建好的发布物——两者都带现成的 `lib/`，都不执行 `prepare`：
 
 ```bash
-dsh plugin --profile <名称> add dsh-as-mcp
+dsh plugin --profile <名称> add dsh-as-mcp-server
 dsh plugin --profile <名称> add \
-  https://github.com/xiseliuli/dsh-as-mcp/releases/download/v<版本>/dsh-as-mcp-<版本>.tgz
+  https://github.com/xiseliuli/dsh-as-mcp/releases/download/v<版本>/dsh-as-mcp-server-<版本>.tgz
 ```
 
 git 安装还要求 DSH ≥ `0.1.5-rc.1`（见[兼容性](#兼容性)）；更老的运行时会拒绝加载，除非用
@@ -158,7 +158,7 @@ git 安装还要求 DSH ≥ `0.1.5-rc.1`（见[兼容性](#兼容性)）；更�
 
 ```bash
 pnpm pack
-dsh plugin --profile <名称> add /绝对路径/dsh-as-mcp-<版本>.tgz
+dsh plugin --profile <名称> add /绝对路径/dsh-as-mcp-server-<版本>.tgz
 ```
 
 用**同一个** tarball 路径重装会悄悄沿用旧构建——原因和规避方法见下文「装进 DSH Desktop」一节，
@@ -172,12 +172,12 @@ dsh plugin --profile <名称> add /绝对路径/dsh-as-mcp-<版本>.tgz
 确认这一层已经合成进去：
 
 ```bash
-dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp'
+dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
 ```
 
 **给发布者：** GitHub 仓库要打上 `dsh-plugin` 这个 topic——插件发现就是靠它找到你的仓库；npm
 的 `latest` 标签要指向一个精确的稳定版本（不能是预发布版，也不能是范围），因为
-`dsh plugin add dsh-as-mcp` 解析的就是这个。
+`dsh plugin add dsh-as-mcp-server` 解析的就是这个。
 
 ## 让客户端接进来
 
@@ -186,6 +186,9 @@ dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp'
 1. 插件配置里的 `auth.token`；
 2. `$DSH_HOME/dsh-as-mcp/token`；
 3. 都没有时在首次运行生成并写入该文件，权限 `0600`。
+
+磁盘目录特意继续使用旧名称 `$DSH_HOME/dsh-as-mcp`，以便从旧包升级时保留已有 token 和 owned 会话记录；
+不要把它改名为 `dsh-as-mcp-server`。
 
 默认端点是 `http://127.0.0.1:8790/mcp`。
 
@@ -219,14 +222,14 @@ dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp'
   "mcpServers": {
     "dsh": {
       "command": "npx",
-      "args": ["-y", "dsh-as-mcp"],
+      "args": ["-y", "dsh-as-mcp-server"],
       "env": { "DSH_AS_MCP_TOKEN": "<token>" }
     }
   }
 }
 ```
 
-`dsh-as-mcp --help` 会打印它将使用的端点和 token 状态。桥接脚本只会把**从 token 文件读到的**
+`dsh-as-mcp-server --help` 会打印它将使用的端点和 token 状态。桥接脚本只会把**从 token 文件读到的**
 凭证发给回环端点；要把 `DSH_AS_MCP_URL` 指向远程，必须显式设置 `DSH_AS_MCP_TOKEN`——复制来的
 客户端配置因此无法悄悄把本机凭证外传。「回环」是**精确匹配**：`localhost`、`::1`，或字面量
 `127.x.x.x` 地址，因此 `127.0.0.1.example.com` 这类域名会被当作它实际所属的远程主机处理。
@@ -810,7 +813,7 @@ grep -rn watchUserPatches <dsh-desktop>/dsh-plugin-desktop/src/    # 无匹配
 ### 万一重启后起不来
 
 `~/.dsh/profiles/desktop/cordis.patch.yml` 清回 `[]` 即可，插件不会再参与启动；确认无误后
-再逐项排查。彻底移除：`cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp`。
+再逐项排查。彻底移除：`cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server`。
 
 ### 1. 打包并装进 desktop profile
 
@@ -818,7 +821,7 @@ grep -rn watchUserPatches <dsh-desktop>/dsh-plugin-desktop/src/    # 无匹配
 cd /path/to/dsh-as-mcp && pnpm pack --pack-destination /tmp
 
 # raw pnpm，绕过 CLI 对保留 profile 名的限制
-cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-0.1.0.tgz
+cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-server-0.1.0.tgz
 ```
 
 > **覆盖安装时，务必换一个 tarball 路径。**
@@ -826,16 +829,16 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-0.1.0.tgz
 > 一个能启动、能运行、但静默过期的构建。让每次构建的文件名唯一，spec 字符串才会跟着变：
 >
 > ```bash
-> TARBALL=/tmp/dsh-as-mcp-$(date +%s).tgz
+> TARBALL=/tmp/dsh-as-mcp-server-$(date +%s).tgz
 > cd /path/to/dsh-as-mcp && pnpm pack --pack-destination "$(dirname $TARBALL)"
-> mv /tmp/dsh-as-mcp-0.1.0.tgz "$TARBALL"
-> cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp && pnpm add "$TARBALL"
+> mv /tmp/dsh-as-mcp-server-0.1.0.tgz "$TARBALL"
+> cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server && pnpm add "$TARBALL"
 > ```
 >
 > 然后核对字节数是否真的相同，否则你测的是旧构建：
 >
 > ```bash
-> wc -c ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/lib/index.js \
+> wc -c ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/lib/index.js \
 >       /path/to/dsh-as-mcp/lib/index.js
 > ```
 
@@ -845,8 +848,8 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-0.1.0.tgz
 
 ```yaml
 - insert:
-    - id: dsh-as-mcp
-      name: dsh-as-mcp
+    - id: dsh-as-mcp-server
+      name: dsh-as-mcp-server
       config:
         http:
           enabled: true
@@ -862,21 +865,21 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-0.1.0.tgz
 
 保存后**重启 DSH Desktop**，插件才会挂载。
 
-> ⚠️ **不要同时把 `dsh-as-mcp` 加进 `dsh.profile.bundles`。** bundle 会贡献它自己的行，于是最终
+> ⚠️ **不要同时把 `dsh-as-mcp-server` 加进 `dsh.profile.bundles`。** bundle 会贡献它自己的行，于是最终
 > 组合里会出现**两行同 id**（`dsh --profile <name> --dump-config` 会直接显示出 2 行）。用 patch
 > 层就只走 patch 层。反过来说，想让它跨重启常驻时，才改用 `dsh plugin add` 走 bundle 路线。
 >
 > 后果比"多一行"严重得多：**设置面板的每一次写入都会被拒绝**，错误是
-> `Configuration for "dsh-as-mcp" is overridden by a home patch or command-line overlay`。DSH 的
+> `Configuration for "dsh-as-mcp-server" is overridden by a home patch or command-line overlay`。DSH 的
 > config editor 拿**第一行**组合结果校验编辑，而 Loader 生效的是**最后一行**，两行同 id 时永远
 > 对不上，于是什么也存不下去。面板只会显示"写入失败，已重新读取。请重试。"，看起来像偶发故障，
 > 而不是组合写错了。走 bundle 路线就删掉手写的 `- insert:` 那一行；走 patch 路线就把
-> `dsh-as-mcp` 从 `dsh.profile.bundles` 里去掉。
+> `dsh-as-mcp-server` 从 `dsh.profile.bundles` 里去掉。
 
 ### 3. 冒烟验证
 
 ```bash
-node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs
+node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs
 ```
 
 它会读 `<DSH_HOME>/dsh-as-mcp/token`、握手、列出工具、调 `dsh_info` 报出该 profile 实际挂载了
@@ -886,14 +889,14 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs
 token，再经 `session_usage` 把同一个总量读回来核对）：
 
 ```bash
-node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs \
+node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs \
   --prompt "在当前工作区创建 hello.txt，内容为 hi，然后读回来确认"
 ```
 
 ### 4. 卸载
 
 把 `~/.dsh/profiles/desktop/cordis.patch.yml` 清回 `[]` 并重启，插件就不再挂载。
-要彻底移除：`cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp`。
+要彻底移除：`cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server`。
 
 ## 配置
 
@@ -902,8 +905,8 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs \
 未知键会在启动时报错并指名是哪个键，因为一个被静默忽略的拼写错误意味着你的覆盖根本没生效。
 
 ```yaml
-- id: dsh-as-mcp
-  name: dsh-as-mcp
+- id: dsh-as-mcp-server
+  name: dsh-as-mcp-server
   config:
     http:
       enabled: true          # 插件自有的监听
@@ -919,6 +922,7 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs \
     tools:
       workspace: true
       session: true
+      sessionPrompt: true
       files: true
       shell: true
       agentTools: true       # dsh_tool_list / dsh_tool_call：直接调用 Agent 工具，不消耗模型轮次
@@ -930,8 +934,7 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs \
       includePluginTools: true
       pluginAllow: []        # 单独启用的插件工具
       pluginDeny: []         # 单独禁止的插件工具
-      policy:
-        blacklist: false     # false = 白名单模式；true = 黑名单模式
+      policy: { blacklist: false }     # false = 白名单模式；true = 黑名单模式
     skills:
       default: allow         # allow | deny，与 Agent 工具策略分开
       deny: []               # 设置面板里的 Skill 黑名单
@@ -975,7 +978,7 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs \
 ## 设置面板
 
 宿主挂载了 settings 服务时（DSH Desktop 与 `dsh web` 都有），插件会在设置面板里贡献一个
-**MCP 服务** 分组。它编辑的就是上面那段配置所在的 `dsh-as-mcp` 命名空间——面板和文件是同一个
+**MCP 服务** 分组。它编辑的就是上面那段配置所在的 `dsh-as-mcp-server` 命名空间——面板和文件是同一个
 值的两种视图，不是两份副本。
 
 同一份面板也会出现在**插件页**：本 bundle 自己的详情页里，通过宿主的 `plugins.bundle.config`
@@ -984,7 +987,7 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/scripts/smoke.mjs \
 插件页的单元格与设置页一样，只在宿主确实提供这一项的配置表单时才注册；宿主插件页没有这个插槽时
 什么都不显示，设置入口不受影响。
 
-HTTP 客户端配置下方，面板还提供可复制的 Claude Code **stdio · channel** 配置（`npx -y dsh-as-mcp@<版本> --channel`）
+HTTP 客户端配置下方，面板还提供可复制的 Claude Code **stdio · channel** 配置（`npx -y dsh-as-mcp-server@<版本> --channel`）
 和启动命令 `claude --dangerously-load-development-channels server:dsh`，详见上文 Claude Code channel 一节。
 
 面板提供实时 Agent 工具清单：内置工具与 `local@...` 插件工具分组标识，每项可设置为**启用 / 默认 / 禁止**。清单汇总当前存活 Agent 的注册范围；某个插件工具要等使用其预设的 Agent 创建并注册后才会出现。`agentTools.includePluginTools` 控制是否纳入插件工具。每个插件工具的**默认**状态表示名字不在两个名单中，直接沿用当前 DSH Agent 权限；**启用**加入 `pluginAllow` 白名单；**禁止**加入 `pluginDeny` 黑名单，禁止优先。内置工具由 `agentTools.policy.blacklist` 决定模式：`false`（默认）为白名单模式，`true` 为黑名单模式；两种模式下显式禁止都优先。
@@ -1048,10 +1051,11 @@ profile 推导同一份映射；不过配置 profile 的人应当能在一处读
 
 ## 兼容性
 
-- **Harness** ≥ `0.1.5-rc.1`，声明为 `peerDependencies["@deepseek-ai/dsh"]: ">=0.1.5-rc.1"`，
-  不封顶。DSH 的插件加载器会直接从 manifest 里读出这个范围，在插件被 import **之前**就拿它和
-  唯一那个运行时版本做 semver 比对（预发布版也参与比对）；不兼容的安装会被拒载，除非宿主显式
-  给出精确版本豁免（`dsh plugin allow-version`）。
+- **Harness** `>=0.1.5-rc.1 <0.4.0-0`，声明为 `peerDependencies["@deepseek-ai/dsh"]`。
+  该范围保留原来的 `0.1.5-rc.1` 最低版本，并纳入本次适配目标 DSH `0.3.0-rc.2`；在完成下一条
+  版本线的兼容性审计前，主动拒绝尚未验证的 0.4.0 预发布版本。DSH 插件加载器会在 import 插件**之前**
+  检查 peer 范围（预发布版也参与比对）；不兼容的安装会被拒载，除非宿主显式授予精确版本豁免
+  （`dsh plugin allow-version`）。
 - **Node** `^22.19.0 || >=24.0.0`。
 - **两种 MCP 协议时代。** 同一个 URL 同时服务现代 2026-07-28 的逐请求协议（`server/discover`、请求自包含）
   与 2025 时代的 Streamable HTTP 流程（`initialize` → `Mcp-Session-Id`，之后是有状态的
@@ -1074,11 +1078,20 @@ profile 推导同一份映射；不过配置 profile 的人应当能在一处读
   表单正在被提供时，浏览器半边才会注册那个单元格；宿主插件页没有该插槽时不显示配置单元格，设置页
   入口照常工作。这个插槽按 bundle 的包名派发，所以 key 必须是包名——写成别的值不会报错，只是静默
   地什么都不渲染。
-- **0.2.2 的工具执行契约会自动识别。** DSH 0.2.2 把 `ctx.tools.execute` 从"单调用输入/输出"换成了
-  批量契约（输入是带 JSON 字符串参数的原始调用，输出是一个 `{ results }` 批），这会让
-  `dsh_tool_call` 直接以 "Tool batch execution failed" 失败，而 `dsh_tool_list` 一直正常。驱动现在
-  靠 `tools.resolve`（与批量执行器同版发布）区分两种形状，按对应信封发送一次调用并解包结果，因此
-  同一份构建在 ≤0.1.7 与 0.2.2+ 上都能用；allow-list 与作用域检查在这两条路径之前执行。
+- **已支持 DSH 0.3.0 的工具注册表 API。** DSH 0.3.0 将旧的
+  `ctx.tools.schemas(scope)` 列表接口替换为 `ctx.tools.getAll(scope)`，后者返回 Agent
+  所选根注册表中该作用域可见的工具定义。驱动优先使用 `getAll`，并保留早期版本的
+  `definitions`/`schemas` 回退。DSH 0.2.2+ 与 0.3.0 都使用批量执行；驱动在 0.3.0 上通过
+  `getAll`、在 0.2.2 上通过 `resolve` 识别批量契约，发送带 JSON 字符串参数的单条原始调用并解包
+  对应结果。≤0.1.7 的单调用路径仍受支持。工具列表与实际调用都会在 DSH Agent 自身作用域之上
+  叠加端点的 allow/deny 权限策略。Agent 根注册表缺失会按作用域报告；目录统计不可用的 Agent，
+  不会回退到无作用域的部署级注册表。PTC Agent 作用域下 DSH 只暴露 `run_code`；默认 allow-list 会拒绝它，因此本插件不会绕过 PTC
+  直接调用程序内部绑定的工具。
+- **DSH 0.3 的外部工具调用仍保留审计记录。** 0.3 的批量执行器在程序化调用没有已提交的模型步骤日志时，
+  不会自动写入常规根级 `tool/call` 与 `tool/result` 事件。本插件不会伪造轮次/步骤编号，而是通过
+  `tools/execute` 钩子、`Agent.runMaintenance` 和 `Session.append` 写入独立的
+  `MCP-外部调用` 轮次；如果 DSH 提供结构化失败身份，也会一并保存。整个过程不会启动模型轮次。
+
 - **0.2.2 移除了 `sessionController.inspect`。** 日志读取优先用 `sessionQuery`，≤0.1.7 上仍用
   `inspect`，0.2.2 上回退到控制器的 `events` 消息对齐分页——这对"现在开着什么"和对话记录都够用，
   只是有界分页在很长的日志上覆盖得少一些。用量需要整份日志，并且刻意不用分页读取，因为那会悄悄
@@ -1278,8 +1291,8 @@ git push --follow-tags
 **发布之后，验证它真的能装上：**
 
 ```bash
-dsh plugin --profile <名称> add dsh-as-mcp
-dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp'
+dsh plugin --profile <名称> add dsh-as-mcp-server
+dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
 ```
 
 这就是上面「安装」一节里同一套安装/验证组合，只是这次针对的是刚发出去的版本。

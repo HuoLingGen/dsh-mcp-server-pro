@@ -41,8 +41,8 @@ describe('cordis.patch.yml', () => {
     expect(rows).toHaveLength(1)
     // `name` must be the bare package name: pnpm resolves it from the profile
     // directory, and a subpath would have to exist as a real file there.
-    expect(rows[0]?.name).toBe('dsh-as-mcp')
-    expect(rows[0]?.id).toBe('dsh-as-mcp')
+    expect(rows[0]?.name).toBe('dsh-as-mcp-server')
+    expect(rows[0]?.id).toBe('dsh-as-mcp-server')
   })
 
   it('parses against the plugin schema, through Cordis', async () => {
@@ -53,7 +53,7 @@ describe('cordis.patch.yml', () => {
     expect(config).toEqual({
       http: { enabled: true, host: '127.0.0.1', port: 8790, path: '/mcp', mountOnWebServer: false },
       auth: { token: '' },
-      tools: { workspace: true, session: true, files: true, shell: true, agentTools: true, trace: true, usage: true },
+      tools: { workspace: true, session: true, sessionPrompt: true, files: true, shell: true, agentTools: true, trace: true, usage: true },
       // The patch spells out `agentTools` too. An empty `allow` means "keep the
       // built-in list", so the row and the schema still agree on the default.
       agentTools: { ...DEFAULT_AGENT_TOOLS, allow: [...DEFAULT_AGENT_TOOLS.allow], deny: [] },
@@ -155,7 +155,7 @@ describe('config loading through Cordis', () => {
     // The shipped patch file spells out every key, so an unknown key means the
     // user's override is not being applied — the one failure worth failing on.
     // Schemastery preserves unknown keys, so the normalizer still sees them.
-    expect(() => load({ http: { prot: 9000 } })).toThrow(/http\.prot is not a dsh-as-mcp option/)
+    expect(() => load({ http: { prot: 9000 } })).toThrow(/http\.prot is not a dsh-as-mcp-server option/)
   })
 
   it('rejects a non-object config', () => {

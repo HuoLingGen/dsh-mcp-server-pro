@@ -1,0 +1,146 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { installTrace } from '../src/mcp/trace.js'
+import type { Config } from '../src/config.js'
+
+interface StoredEvent {
+  readonly type: string
+  readonly data: Record<string, unknown>
+  readonly seq: number
+}
+
+function traceHarness() {
+  const events: StoredEvent[] = []
+  const handlers = new Map<string, (...args: unknown[]) => unknown>()
+  const registered: unknown[] = []
+  const session = {
+    id: 'session-trace-test',
+    append(records: readonly (readonly unknown[])[]) {
+      const committed = records.map((record) => {
+        const [type, data] = record
+        const event = {
+          type: String(type),
+          data: data as Record<string, unknown>,
+          seq: events.length + 1,
+        }
+        events.push(event)
+        return event
+      })
+      return committed
+    },
+  }
+  const agent = {
+    session,
+    status: 'idle',
+    async runMaintenance<T>(job: (signal: AbortSignal) => Promise<T>): Promise<T> {
+      return job(new AbortController().signal)
+    },
+  }
+  const ctx = {
+    tools: {
+      register(tool: unknown) {
+        registered.push(tool)
+        return () => {
+          const index = registered.indexOf(tool)
+          if (index >= 0) registered.splice(index, 1)
+        }
+      },
+    },
+    sessionQuery: {
+      async readSession(sessionId: string) {
+        expect(sessionId).toBe(session.id)
+        return { events }
+      },
+    },
+    on(name: string, handler: (...args: unknown[]) => unknown) {
+      handlers.set(name, handler)
+      return () => handlers.delete(name)
+    },
+    logger: { warn: vi.fn(), debug: vi.fn() },
+  }
+  const config = { tools: { trace: true } } as unknown as Config
+  const dispose = installTrace(ctx as unknown as Parameters<typeof installTrace>[0], () => config)
+  return { agent, config, ctx, dispose, events, handlers, registered }
+}
+
+describe('DSH 0.3 direct tool-call trace compatibility', () => {
+  it('records an external tool call when the batch executor has no model-step log', async () => {
+    const harness = traceHarness()
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+    const exec = {
+      callId: 'external-call-1',
+      name: 'read',
+      arguments: { file_path: 'README.md' },
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }
+    const result = {
+      isError: false,
+      value: { text: 'hello' },
+      content: [{ type: 'text', text: 'hello' }],
+    }
+
+    const returned = await hook(exec, async () => result)
+
+    expect(returned).toBe(result)
+    expect(harness.events.map((event) => event.type)).toEqual([
+      'turn/start',
+      'step/start',
+      'assistant/message',
+      'tool/call',
+      'tool/result',
+    ])
+    expect(harness.events[2]?.data.message).toMatchObject({
+      source: { kind: 'model', provider: 'mcp-external', model: 'MCP-外部调用' },
+      content: [
+        { type: 'text', text: 'MCP-外部调用' },
+        { type: 'tool-call', id: 'external-call-1', name: 'read' },
+      ],
+    })
+    expect(harness.events[3]?.data).toMatchObject({
+      callId: 'external-call-1',
+      name: 'read',
+      arguments: JSON.stringify({ file_path: 'README.md' }),
+    })
+    expect(harness.events[4]?.data.message).toMatchObject({
+      role: 'tool',
+      toolCallId: 'external-call-1',
+      content: [{ type: 'text', text: 'hello' }],
+    })
+
+    harness.dispose()
+    expect(harness.registered).toHaveLength(0)
+  })
+
+  it('persists DSH 0.3 structured error identity on the external tool result', async () => {
+    const harness = traceHarness()
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+    const info = { name: 'ToolPolicyError', code: 'TOOL_DENIED', reason: 'denied by policy' }
+
+    await hook({
+      callId: 'external-call-error',
+      name: 'write',
+      arguments: { file_path: 'README.md', content: 'x' },
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({
+      isError: true,
+      error: { message: 'denied', info },
+      content: [{ type: 'text', text: 'denied' }],
+    }))
+
+    const result = harness.events.find((event) => event.type === 'tool/result')
+    expect(result?.data.error).toEqual(info)
+    expect(result?.data.message).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'denied' }],
+    })
+    harness.dispose()
+  })
+})

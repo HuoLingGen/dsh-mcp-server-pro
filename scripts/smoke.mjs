@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Smoke-test a running dsh-as-mcp endpoint.
+ * Smoke-test a running dsh-as-mcp-server endpoint.
  *
  * Read-only by default: it shakes hands, lists tools, and calls `dsh_info` and
  * `workspace_list`. With `--prompt <text>` it also runs one real round trip —
@@ -27,7 +27,7 @@ import { join } from 'node:path'
 const argv = process.argv.slice(2)
 if (argv.includes('--help') || argv.includes('-h')) {
   process.stdout.write(
-    'Smoke-test a running dsh-as-mcp endpoint.\n\n'
+    'Smoke-test a running dsh-as-mcp-server endpoint.\n\n'
     + '  node scripts/smoke.mjs [--prompt <text>] [--url <url>] [--token <token>]\n\n'
     + 'Environment: DSH_AS_MCP_URL, DSH_AS_MCP_TOKEN, DSH_HOME\n',
   )
@@ -129,7 +129,7 @@ async function callTool(name, args = {}) {
 }
 
 async function main() {
-  process.stdout.write(`dsh-as-mcp smoke test\n`)
+  process.stdout.write(`dsh-as-mcp-server smoke test\n`)
   process.stdout.write(`${dim('endpoint')}  ${endpoint}\n`)
   process.stdout.write(
     `${dim('token')}     ${token ? `from ${flag('token') ? '--token' : process.env.DSH_AS_MCP_TOKEN ? 'DSH_AS_MCP_TOKEN' : tokenFilePath()}` : 'MISSING'}\n\n`,
@@ -144,7 +144,7 @@ async function main() {
   const initialize = await rpc('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
-    clientInfo: { name: 'dsh-as-mcp-smoke', version: '0' },
+    clientInfo: { name: 'dsh-as-mcp-server-smoke', version: '0' },
   })
   protocolVersion = initialize?.protocolVersion
   step(
@@ -214,7 +214,7 @@ async function main() {
     process.stdout.write(`\n${dim('--prompt mode: one real workspace → session → agent round trip')}\n`)
 
     const dir = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-smoke-'))
-    const created = await callTool('workspace_create', { path: dir, title: 'dsh-as-mcp smoke test' })
+    const created = await callTool('workspace_create', { path: dir, title: 'dsh-as-mcp-server smoke test' })
     step(true, 'workspace_create', dir)
 
     const session = await callTool('session_create', { workspaceId: created.workspace.id })

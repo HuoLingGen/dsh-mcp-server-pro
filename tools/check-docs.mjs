@@ -115,6 +115,9 @@ const selectEnumByPath = {
   'session.scope': 'SESSION_SCOPES',
   'approval.policy': 'APPROVAL_POLICIES',
 }
+const inlineSelectValues = {
+  'skills.default': ['allow', 'deny'],
+}
 const fieldsSource = read('src/client/fields.ts')
 const enumConfigSource = read('src/config.ts')
 
@@ -127,11 +130,11 @@ function hostEnumValues(name) {
 for (const block of fieldsSource.matchAll(/kind: 'select',\s*path: \[([^\]]*)\]([\s\S]*?)\]/g)) {
   const path = [...block[1].matchAll(/'([^']*)'/g)].map((entry) => entry[1]).join('.')
   const expectedName = selectEnumByPath[path]
-  if (expectedName === undefined) {
+  const hostValues = expectedName === undefined ? inlineSelectValues[path] : hostEnumValues(expectedName)
+  if (hostValues === undefined) {
     problems.push(`panel select "${path}" has no host-enum mapping in tools/check-docs.mjs`)
     continue
   }
-  const hostValues = hostEnumValues(expectedName)
   if (hostValues === undefined) {
     problems.push(`could not read ${expectedName} from src/config.ts`)
     continue
@@ -249,14 +252,15 @@ const sampleExpectations = [
   ['approval.policy', 'DEFAULT_APPROVAL'],
 ]
 for (const readmePath of ['README.md', 'README.zh.md']) {
-  const sampleMatch = /```yaml\n(- id: dsh-as-mcp[\s\S]*?)```/.exec(read(readmePath))
-  if (sampleMatch === null) {
-    problems.push(`${readmePath} has no yaml configuration sample beginning with "- id: dsh-as-mcp"`)
+  const sampleMatch = [...read(readmePath).matchAll(/```yaml\r?\n([\s\S]*?)```/g)]
+    .find((match) => match[1].startsWith('- id: dsh-as-mcp-server'))
+  if (sampleMatch === undefined) {
+    problems.push(`${readmePath} has no yaml configuration sample beginning with "- id: dsh-as-mcp-server"`)
     continue
   }
   const sample = new Map()
   let section
-  for (const line of sampleMatch[1].split('\n')) {
+  for (const line of sampleMatch[1].replace(/\r/g, '').split('\n')) {
     const sectionMatch = /^ {4}([a-zA-Z]+):\s*$/.exec(line)
     if (sectionMatch !== null) {
       section = sectionMatch[1]
@@ -456,7 +460,7 @@ function sampleKeys(path, heading) {
   }
   const end = text.indexOf('\n## ', start + heading.length)
   const section = text.slice(start, end === -1 ? undefined : end)
-  const block = [...section.matchAll(/```yaml\n([\s\S]*?)```/g)]
+  const block = [...section.matchAll(/```yaml\r?\n([\s\S]*?)```/g)]
     .map((match) => match[1])
     .find((candidate) => candidate.includes('config:'))
   if (block === undefined) {
@@ -465,7 +469,7 @@ function sampleKeys(path, heading) {
   }
   const paths = new Set()
   const stack = []
-  for (const line of block.split('\n')) {
+  for (const line of block.replace(/\r/g, '').split('\n')) {
     if (/^\s*#/.test(line) || line.trim() === '') continue
     const match = line.match(/^(\s*)([A-Za-z0-9_]+):\s*(.*)$/)
     if (match === null) continue
@@ -483,7 +487,13 @@ function sampleKeys(path, heading) {
   return paths
 }
 
-const configOptional = new Set(['auth.token'])
+const configOptional = new Set([
+  'auth.token',
+  // These are edited through the live Agent/Skill catalogue rather than raw fields.
+  'agentTools.allow', 'agentTools.deny', 'agentTools.pluginDefault',
+  'agentTools.pluginAllow', 'agentTools.pluginDeny', 'agentTools.policy',
+  'skills.deny',
+])
 for (const [path, heading] of [['README.md', '## Configuration'], ['README.zh.md', '## 配置']]) {
   const sample = sampleKeys(path, heading)
   const sampleLeaves = [...sample].filter((key) => key.includes('.'))

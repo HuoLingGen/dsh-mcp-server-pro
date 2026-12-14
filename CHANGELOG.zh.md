@@ -6,6 +6,11 @@
 - 两份文件的**版本标题必须完全一致**（集合与顺序），由 `tools/check-docs.mjs` 强制检查——发布时漏写中文条目会让检查失败，中文读者不会悄悄落后一个版本。
 - 版本号遵循 SemVer；项目仍是 pre-1.0，所以 minor 是功能，patch 是修复或文档。
 
+## 0.63.0
+
+- **包名与插件标识统一更名为 `dsh-as-mcp-server`**：npm 包名、Cordis bundle id、设置命名空间、MCP server identity 和 stdio 命令均使用新名称。为升级兼容，GitHub 仓库地址、`$DSH_HOME/dsh-as-mcp` token/owned 数据目录、`DSH_AS_MCP_*` 环境变量、status 路由、Bearer realm 和 request-id 前缀保持不变。
+- **兼容 DSH 0.3**：适配 Agent 工具注册表与批量执行 API，保留结构化工具错误，隔离不可用的 Agent 注册表，并在不触发模型轮次的前提下记录外部工具执行轨迹。
+
 ## 0.61.1
 
 - **设置面板新增 Claude Code stdio/channel 配置复制块**：HTTP 客户端配置下方多一块 stdio 桥（`--channel`）的配置（`npx -y dsh-as-mcp@<版本> --channel`），以及可复制的 `claude --dangerously-load-development-channels server:dsh` 启动命令和 research preview 注意事项。默认端点不写 `env`；其他回环地址写 `DSH_AS_MCP_URL`；非回环地址再写 `DSH_AS_MCP_TOKEN`（显示掩码、复制真实值、未知时占位符）。版本号在客户端构建时从 `package.json` 注入，未新增路由或 status 字段；仅面板改动，桥与端点不变。

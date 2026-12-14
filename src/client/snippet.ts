@@ -84,7 +84,7 @@ export function stdioChannelSnippet(input: {
         dsh: {
           type: 'stdio',
           command: 'npx',
-          args: ['-y', `dsh-as-mcp@${version}`, '--channel'],
+          args: ['-y', `dsh-as-mcp-server@${version}`, '--channel'],
           ...(Object.keys(env).length > 0 ? { env } : {}),
         },
       },

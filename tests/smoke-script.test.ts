@@ -50,7 +50,7 @@ describe('scripts/smoke.mjs', { timeout: 30_000, retry: 1 }, () => {
     expect(stderr).toBe(`endpoint: ${url} (arg)\n`)
     expect(code).toBe(0)
     expect(stdout).toContain('initialize')
-    expect(stdout).toContain('dsh-as-mcp')
+    expect(stdout).toContain('dsh-as-mcp-server')
     expect(stdout).toContain('tools/list')
     expect(stdout).toContain('tools/call dsh_info')
     expect(stdout).toContain('endpoint status')
@@ -130,7 +130,7 @@ describe('scripts/smoke.mjs', { timeout: 30_000, retry: 1 }, () => {
   it('describes itself on --help without touching the network', async () => {
     const { code, stdout } = await runSmoke(['--help'], { DSH_AS_MCP_URL: 'http://127.0.0.1:1/mcp' })
     expect(code).toBe(0)
-    expect(stdout).toContain('Smoke-test a running dsh-as-mcp endpoint')
+    expect(stdout).toContain('Smoke-test a running dsh-as-mcp-server endpoint')
   })
 })
 

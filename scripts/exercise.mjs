@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Full acceptance run against a live dsh-as-mcp endpoint.
+ * Full acceptance run against a live dsh-as-mcp-server endpoint.
  *
  * `smoke.mjs` answers "does this speak MCP". This answers the harder question:
  * can an outside agent actually drive a DSH instance through it — create a
@@ -41,7 +41,7 @@ const argv = process.argv.slice(2)
 
 if (argv.includes('--help') || argv.includes('-h')) {
   process.stdout.write(
-    'Full acceptance run against a live dsh-as-mcp endpoint.\n\n'
+    'Full acceptance run against a live dsh-as-mcp-server endpoint.\n\n'
     + 'WARNING: this creates a real session and makes real LLM calls through the\n'
     + 'DSH agent — it costs real money and leaves a real session behind.\n\n'
     + '  node scripts/exercise.mjs [--url <url>] [--token <value>] [--dir <scratch>]\n'
@@ -191,7 +191,7 @@ async function must(name, args = {}) {
 
 // --- run -------------------------------------------------------------------
 
-process.stdout.write(`${bold('dsh-as-mcp acceptance run')}\n${dim(endpoint)}\n`)
+process.stdout.write(`${bold('dsh-as-mcp-server acceptance run')}\n${dim(endpoint)}\n`)
 if (token === undefined) {
   process.stdout.write(`${red('no bearer token found')} — pass --token or create the token file\n`)
   process.exit(2)
@@ -202,9 +202,9 @@ section('handshake')
   const result = await rpc('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
-    clientInfo: { name: 'dsh-as-mcp-exercise', version: '1.0.0' },
+    clientInfo: { name: 'dsh-as-mcp-server-exercise', version: '1.0.0' },
   })
-  check(result?.serverInfo?.name === 'dsh-as-mcp', 'initialize', `${result?.serverInfo?.name} ${result?.serverInfo?.version}`)
+  check(result?.serverInfo?.name === 'dsh-as-mcp-server', 'initialize', `${result?.serverInfo?.name} ${result?.serverInfo?.version}`)
   protocolVersion = result?.protocolVersion
   await post({ jsonrpc: '2.0', method: 'notifications/initialized' })
 

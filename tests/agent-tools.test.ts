@@ -98,7 +98,7 @@ function fakeTools(options: {
  * exists there. `arguments` is a JSON string because the real executor parses
  * model-facing JSON and preserves invalid JSON as text.
  */
-function fakeBatchTools(options: { visible?: string[]; fail?: boolean; text?: string } = {}) {
+function fakeBatchTools(options: { visible?: string[]; fail?: boolean; text?: string; info?: { name: string; code: string; reason?: string } } = {}) {
   const visible = options.visible ?? [
     'read', 'write', 'edit', 'glob', 'grep', 'bash',
   ]
@@ -125,7 +125,7 @@ function fakeBatchTools(options: { visible?: string[]; fail?: boolean; text?: st
             result: options.fail === true
               ? {
                 isError: true as const,
-                error: { message: 'refused: batch policy' },
+                error: { message: 'refused: batch policy', ...(options.info === undefined ? {} : { info: options.info }) },
                 content: [{ type: 'text' as const, text: 'denied' }],
               }
               : {
@@ -140,6 +140,24 @@ function fakeBatchTools(options: { visible?: string[]; fail?: boolean; text?: st
   }
 }
 
+/** A DSH 0.3.0 registry: getAll(scope) replaces the old schemas(scope) API. */
+function fakeModernTools(options: { visible?: string[]; fail?: boolean; text?: string; info?: { name: string; code: string; reason?: string }; getAllError?: Error } = {}) {
+  const visible = options.visible ?? ['read', 'write', 'edit', 'glob', 'grep', 'bash']
+  const batch = fakeBatchTools({ ...options, visible })
+  const scopes: unknown[] = []
+  return {
+    batches: batch.batches,
+    scopes,
+    tools: {
+      getAll: (scope?: unknown) => {
+        scopes.push(scope)
+        if (options.getAllError !== undefined) throw options.getAllError
+        return visible.map((name) => schema(name))
+      },
+      execute: batch.tools.execute,
+    },
+  }
+}
 /**
  * A driver over doubles.
  *
@@ -187,6 +205,93 @@ function driverWith(input: {
 
 const AGENT = { id: 'agent-1' }
 const SESSION = 'session-1'
+
+describe('DSH 0.3.0 tool registry', () => {
+  it('reports an Agent whose selected root registry is unavailable without aborting the catalog', () => {
+    const error = Object.assign(new Error('no root registry selected'), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
+    const tools = fakeModernTools({ getAllError: error })
+    const catalog = driverWith({ tools: tools.tools }).listAgentToolCatalog()
+
+    expect(catalog.tools).toEqual([])
+    expect(catalog.agentsScanned).toBe(1)
+    expect(catalog.agentsUnavailable).toBe(1)
+  })
+
+  it('reports a session root failure without reading the unscoped registry', async () => {
+    const error = Object.assign(new Error('no root registry selected'), { code: 'TOOL_REGISTRY_UNAVAILABLE' })
+    const tools = fakeModernTools({ getAllError: error })
+    const listed = await driverWith({ tools: tools.tools }).listAgentTools({ sessionId: SESSION })
+
+    expect(listed.tools).toEqual([])
+    expect(listed.scopeError).toMatch(/no usable DSH tool registry/)
+    expect(tools.scopes).toEqual([AGENT])
+  })
+
+
+  it('lists scoped tools through getAll and uses the same view for the live catalog', async () => {
+    const tools = fakeModernTools({ visible: ['read', 'local@sample/plugin-tool'] })
+    const driver = driverWith({ tools: tools.tools })
+
+    const listed = await driver.listAgentTools({ sessionId: SESSION })
+    expect(listed.tools.map((tool) => tool.name)).toEqual(['local@sample/plugin-tool', 'read'])
+    expect(tools.scopes[0]).toBe(AGENT)
+
+    const catalog = driver.listAgentToolCatalog()
+    expect(catalog.tools.map((tool) => tool.name)).toEqual(['local@sample/plugin-tool', 'read'])
+    expect(catalog.agentsScanned).toBe(1)
+    expect(tools.scopes[1]).toBe(AGENT)
+  })
+
+  it('does not expose the PTC root run_code entry through the default allow-list', async () => {
+    const tools = fakeModernTools({ visible: ['run_code'] })
+    const driver = driverWith({ tools: tools.tools })
+    const listed = await driver.listAgentTools({ sessionId: SESSION })
+
+    expect(listed.tools).toEqual([])
+    await expect(driver.callAgentTool({
+      name: 'run_code',
+      sessionId: SESSION,
+      timeoutMs: 1_000,
+    })).rejects.toThrow(/not exposed by this endpoint/)
+    expect(tools.batches).toHaveLength(0)
+  })
+
+  it('preserves DSH 0.3 structured tool failure identity for the MCP caller', async () => {
+    const tools = fakeModernTools({
+      fail: true,
+      info: { name: 'ToolPolicyError', code: 'TOOL_DENIED', reason: 'denied by policy' },
+    })
+    const result = await driverWith({ tools: tools.tools }).callAgentTool({
+      name: 'read',
+      sessionId: SESSION,
+      timeoutMs: 1_000,
+    })
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: 'refused: batch policy',
+      errorInfo: { name: 'ToolPolicyError', code: 'TOOL_DENIED', reason: 'denied by policy' },
+    })
+  })
+
+  it('selects the batch executor from getAll when the old resolve marker is absent', async () => {
+    const tools = fakeModernTools()
+    const result = await driverWith({ tools: tools.tools }).callAgentTool({
+      name: 'read',
+      args: { file_path: '/a.txt' },
+      sessionId: SESSION,
+      timeoutMs: 1_000,
+    })
+
+    expect(result).toMatchObject({ ok: true, text: 'ran read' })
+    expect(tools.batches[0]?.calls[0]).toMatchObject({
+      type: 'tool-call',
+      name: 'read',
+      arguments: JSON.stringify({ file_path: '/a.txt' }),
+    })
+    expect(tools.batches[0]?.agent).toBe(AGENT)
+  })
+})
 
 describe('the scope requirement', () => {
   it('refuses to act without a session instead of reporting an empty toolbox', async () => {
@@ -355,8 +460,8 @@ describe('listAgentTools', () => {
     expect(tools.scopes).toEqual([AGENT])
   })
 
-  it('reports a session it could not scope instead of silently going global', async () => {
-    const tools = fakeTools()
+  it('reports a session it could not scope without falling back to the unscoped root', async () => {
+    const tools = fakeModernTools()
     const driver = driverWith({
       tools: tools.tools,
       resolveAgent: async () => ({ error: 'SESSION_QUERY_SESSION_NOT_FOUND' }),
@@ -364,10 +469,9 @@ describe('listAgentTools', () => {
 
     const listed = await driver.listAgentTools({ sessionId: 'missing' })
 
+    expect(listed.tools).toEqual([])
     expect(listed.scopeError).toMatch(/could not be scoped/)
-    // Unscoped rather than wrong: the call still reports the failure instead of
-    // pretending the empty list is an answer.
-    expect(tools.scopes).toEqual([undefined])
+    expect(tools.scopes).toEqual([])
   })
 })
 

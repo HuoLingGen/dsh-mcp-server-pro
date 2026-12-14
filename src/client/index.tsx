@@ -37,7 +37,7 @@ export const inject = ['slots', 'locale', 'configForms']
  * half (and schemastery with it) into the page; the test suite asserts the two
  * spellings agree.
  */
-const SETTINGS_ENTRY = 'dsh-as-mcp'
+const SETTINGS_ENTRY = 'dsh-as-mcp-server'
 
 /** Where the generated token lives, when the host has not told us otherwise. */
 const FALLBACK_TOKEN_FILE = '~/.dsh/dsh-as-mcp/token'
@@ -72,7 +72,7 @@ function buildStore(ctx: ClientContext): SectionStore {
       // The Host answers with a boolean; the section's contract is a rejection,
       // so a refused write has to become one for the panel to report it.
       if (!(await form.mutate(ops, revision))) {
-        throw new Error('dsh-as-mcp: the host refused the settings write')
+        throw new Error('dsh-as-mcp-server: the host refused the settings write')
       }
     },
     secretIsSet: () => {
@@ -120,11 +120,11 @@ export function apply(ctx: ClientContext): void {
         offZh()
         offEn()
       }
-    }, 'dsh-as-mcp: dictionaries')
+    }, 'dsh-as-mcp-server: dictionaries')
   } catch (error) {
     // Dictionaries are a nicety; the section is the point. Losing one must not
     // cost the other, and the component falls back to readable built-in strings.
-    console.warn('[dsh-as-mcp] locale.register failed; falling back to built-in strings:', error)
+    console.warn('[dsh-as-mcp-server] locale.register failed; falling back to built-in strings:', error)
   }
 
   const store = buildStore(ctx)
@@ -149,7 +149,7 @@ export function apply(ctx: ClientContext): void {
         McpSection,
       )
     ))),
-    'dsh-as-mcp: settings section',
+    'dsh-as-mcp-server: settings section',
   )
 
   // The same panel, on this bundle's page in the Plugins list, so changing a
@@ -170,6 +170,6 @@ export function apply(ctx: ClientContext): void {
         PluginsPageCell,
       )
     ))),
-    'dsh-as-mcp: plugins-page configuration',
+    'dsh-as-mcp-server: plugins-page configuration',
   )
 }

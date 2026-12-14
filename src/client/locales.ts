@@ -10,7 +10,7 @@
  */
 
 /** Locale namespace this section owns. */
-export const NS = 'dsh-as-mcp'
+export const NS = 'dsh-as-mcp-server'
 
 /** Simplified Chinese dictionary. */
 export const zh: Record<string, string> = {

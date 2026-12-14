@@ -539,7 +539,7 @@ describe('stdio ⇄ HTTP bridge', () => {
     expect(replies.map((reply) => reply.id)).toEqual([1, 2, 3])
 
     const initialize = replies[0]?.result as { serverInfo?: { name?: string }; protocolVersion?: string }
-    expect(initialize.serverInfo?.name).toBe('dsh-as-mcp')
+    expect(initialize.serverInfo?.name).toBe('dsh-as-mcp-server')
 
     const list = replies[1]?.result as { tools?: { name: string }[] }
     expect((list.tools ?? []).map((tool) => tool.name)).toContain('workspace_create')
@@ -596,7 +596,7 @@ describe('stdio ⇄ HTTP bridge', () => {
     for await (const chunk of child.stdout) text += chunk
     await new Promise((resolve) => child.on('close', resolve))
 
-    expect(text).toContain('dsh-as-mcp')
+    expect(text).toContain('dsh-as-mcp-server')
     expect(text).toContain(url)
     expect(text).toContain('Token:    set')
   })

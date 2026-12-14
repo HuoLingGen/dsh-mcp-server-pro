@@ -96,7 +96,7 @@ async function openSession(url: string, id = 1): Promise<string> {
   const body = (await readJsonRpc(response, id)) as {
     result?: { serverInfo?: { name?: string } }
   }
-  expect(body.result?.serverInfo?.name).toBe('dsh-as-mcp')
+  expect(body.result?.serverInfo?.name).toBe('dsh-as-mcp-server')
   return sessionId as string
 }
 

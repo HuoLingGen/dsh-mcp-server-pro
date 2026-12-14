@@ -230,7 +230,7 @@ export class ConfigValidationError extends Error {
   override readonly name = 'ConfigValidationError'
 
   constructor(readonly issues: readonly string[]) {
-    super(`invalid dsh-as-mcp configuration:\n  - ${issues.join('\n  - ')}`)
+    super(`invalid dsh-as-mcp-server configuration:\n  - ${issues.join('\n  - ')}`)
   }
 }
 
@@ -265,7 +265,7 @@ function section(
 function rejectUnknown(raw: Record<string, unknown>, allowed: readonly string[], path: string, issues: string[]): void {
   for (const key of Object.keys(raw)) {
     if (!allowed.includes(key)) {
-      issues.push(`${path}.${key} is not a dsh-as-mcp option (known keys: ${allowed.join(', ')})`)
+      issues.push(`${path}.${key} is not a dsh-as-mcp-server option (known keys: ${allowed.join(', ')})`)
     }
   }
 }

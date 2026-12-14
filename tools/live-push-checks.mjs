@@ -682,7 +682,7 @@ async function main() {
           },
         })
         const init = await bridge.waitFor((message) => message?.id === 1, 8_000)
-        if (init?.result?.serverInfo?.name !== 'dsh-as-mcp') {
+        if (init?.result?.serverInfo?.name !== 'dsh-as-mcp-server') {
           throw new Error(`bridge initialize reply: ${JSON.stringify(init ?? null)}`)
         }
         await bridge.send({ jsonrpc: '2.0', method: 'notifications/initialized' })

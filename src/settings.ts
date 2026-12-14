@@ -34,7 +34,7 @@ import { serviceOf, type DshLogger } from './dsh/types.js'
  * It is also the Loader entry id (`describe()` keys a form by
  * `entry.options.id`) and the section id in the settings panel.
  */
-export const SETTINGS_NAMESPACE = 'dsh-as-mcp'
+export const SETTINGS_NAMESPACE = 'dsh-as-mcp-server'
 
 /** The settings-provider surface this plugin consumes. */
 export interface SettingsProviderLike {
@@ -76,12 +76,12 @@ export function installSettingsPagePolicy(options: {
     try {
       settingsCtx.effect(
         () => settings.configure({ auto: false }, ctx.fiber),
-        'dsh-as-mcp: settings page policy',
+        'dsh-as-mcp-server: settings page policy',
       )
       available = true
     } catch (error) {
       log.warn(
-        '[dsh-as-mcp] could not claim the settings page policy: %s',
+        '[dsh-as-mcp-server] could not claim the settings page policy: %s',
         error instanceof Error ? error.message : String(error),
       )
       return

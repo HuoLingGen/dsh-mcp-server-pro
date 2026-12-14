@@ -1,7 +1,7 @@
 {
-  "name": "dsh-as-mcp",
-  "version": "0.61.1",
-  "description": "Expose this DeepSeek Harness as an MCP server: create workspaces and sessions, isolate sessions in Git worktrees, drive DSH agents, edit files, run commands (foreground and background), fork/rename/rename-model/archive/pin sessions, run slash commands and manage durable goals, read exact token usage and cost receipts for every call, manage durable goals, schedule recurring tasks, read the forge panel (change requests, local diffs, branches), organize files and workspace groups, inspect live agents and the subagent tree, browse the skill catalog, route approvals to a human over MCP, and subscribe to live session and job change feeds over both MCP push transports.",
+  "name": "dsh-as-mcp-server",
+  "version": "0.63.0",
+  "description": "dsh-as-mcp-server — expose a running DeepSeek Harness (DSH) instance as an MCP server. Create and manage workspaces and sessions, isolate sessions in Git worktrees, drive DSH agents, edit files, run foreground and background commands, manage session lifecycle and durable goals, inspect token usage and cost, browse skills and live agents, route human approvals, and receive live session and job updates over MCP push transports.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -40,7 +40,7 @@
     }
   },
   "bin": {
-    "dsh-as-mcp": "bin/mcp-stdio.mjs"
+    "dsh-as-mcp-server": "bin/mcp-stdio.mjs"
   },
   "files": [
     "lib",
@@ -77,7 +77,7 @@
     "zod": "^4.2.0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.1.5-rc.1",
+    "@deepseek-ai/dsh": ">=0.1.5-rc.1 <0.4.0-0",
     "@deepseek-ai/schemastery": "^3.18.1"
   },
   "peerDependenciesMeta": {

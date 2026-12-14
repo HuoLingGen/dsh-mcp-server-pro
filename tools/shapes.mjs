@@ -13,7 +13,7 @@
  * spends real money for the shapes that pass `--with-model`, exactly like a manual
  * run would.
  *
- * @module dsh-as-mcp/tools/shapes
+ * @module dsh-as-mcp-server/tools/shapes
  *
  * Usage:
  *   node tools/shapes.mjs                          # all shapes, no model spend
@@ -95,7 +95,7 @@ if (selected.length === 0) {
   process.exit(2)
 }
 
-const tarball = arg('--tarball', join('/tmp', `dsh-as-mcp-${JSON.parse(readFileSync('package.json', 'utf8')).version}.tgz`))
+const tarball = arg('--tarball', join('/tmp', `dsh-as-mcp-server-${JSON.parse(readFileSync('package.json', 'utf8')).version}.tgz`))
 if (!existsSync(tarball)) {
   process.stderr.write(`missing tarball ${tarball}; run \`npm pack --pack-destination /tmp\`\n`)
   process.exit(2)
@@ -219,7 +219,7 @@ try {
       results.push({ shape, passed: 0, failed: 1, detail: 'install failed' })
       continue
     }
-    writeFileSync(join(profileDir, 'cordis.patch.yml'), `- id: dsh-as-mcp
+    writeFileSync(join(profileDir, 'cordis.patch.yml'), `- id: dsh-as-mcp-server
   config:
     http: { enabled: ${shape.mountedOnly === true ? 'false' : 'true'}, host: 127.0.0.1, port: ${endpointPort}, path: /mcp, mountOnWebServer: ${shape.mountedOnly === true || shape.alsoOnWebServer === true ? 'true' : 'false'} }
     tools: { ${Object.entries(shape.groups).map(([group, on]) => `${group}: ${on}`).join(', ')} }

@@ -16,9 +16,10 @@
  * 2. The published `@deepseek-ai/dsh-*` npm artifacts are far behind the
  *    harness that ships inside the Desktop app, so npm types would be wrong.
  *
- * Everything below was verified against harness `dsh-v0.1.5-rc.1` (the version
- * bundled with DSH Desktop 2.0.9). Each member carries the source path it came
- * from so a future reader can re-verify it cheaply.
+ * The contracts began as a structural snapshot of `dsh-v0.1.5-rc.1` and have
+ * been extended as later host versions changed individual services. Version notes
+ * beside each member describe known transitions; verify new assumptions against
+ * the installed DSH runtime before adding another compatibility branch.
  */
 
 /** `ctx.workspaceRegistry` — packages/workspace/workspace/src/index.ts */
@@ -1180,10 +1181,17 @@ export interface DshToolSuccess {
   readonly content: readonly unknown[]
 }
 
+/** Structured DSH tool failure identity, available since the 0.3 tool pipeline. */
+export interface DshToolErrorInfo {
+  readonly name: string
+  readonly code: string
+  readonly reason?: string
+}
+
 /** A tool call that was refused or failed. Mirrors `ToolExecutionFailure`. */
 export interface DshToolFailure {
   readonly isError: true
-  readonly error: { readonly message: string }
+  readonly error: { readonly message: string; readonly info?: DshToolErrorInfo }
   readonly content: readonly unknown[]
 }
 
@@ -1210,11 +1218,16 @@ export interface DshToolBatchInput {
   readonly signal: AbortSignal
   readonly agent?: DshAgentHandle
   readonly maxParallelToolCalls?: number
+  /** DSH 0.3+: the model step whose captured declarations admit these calls. */
+  readonly toolStep?: unknown
+  /** DSH 0.3+: only supplied for calls belonging to a committed model step. */
+  readonly log?: { readonly turn: number; readonly step: number }
 }
 
 /** The 0.2.2+ `ctx.tools.execute` output — `ToolBatchResult`. */
 export interface DshToolBatchOutput {
   readonly results: readonly { readonly callId: string; readonly result: DshToolExecutionResult }[]
+  readonly additionalContexts?: readonly unknown[]
   readonly concluded?: boolean
 }
 
@@ -1235,25 +1248,25 @@ export interface DshToolExecutionInput {
  * rather than calling a service directly — the permission model travels with the
  * call, so an external caller gets exactly the decisions the agent would get.
  *
- * **The `execute` contract changed in DSH 0.2.2**: `ToolExecutionInput` (one call,
- * one result) became `ToolBatchInput` (a batch of raw calls) with a
- * `ToolBatchResult` answer. The member is therefore declared `unknown` in and out —
- * the plugin speaks whichever shape the running registry implements, detected by
- * {@link DshToolRegistry.resolve}, which shipped in the same release as the batch
- * executor. Declaring a single shape would be a lie on one of the two versions.
+ * The executor changed to batch input in DSH 0.2.2. DSH 0.3.0 retains that
+ * contract but replaces the old `schemas()` listing API with `getAll(scope)`.
+ * The methods stay optional so the driver can select the contract exposed by the
+ * running host without importing host-owned package types.
  */
 export interface DshToolRegistry {
-  schemas(scope?: unknown): DshToolSchema[]
+  /** DSH 0.3.0+: read the definitions visible to an Agent or preset scope. */
+  getAll?(scope?: unknown): readonly DshToolDefinition[]
+  /** Legacy/intermediate listing surfaces retained for older DSH versions. */
+  schemas?(scope?: unknown): DshToolSchema[]
+  definitions?(scope?: unknown, toolSet?: unknown): readonly DshToolDefinition[]
   execute(input: unknown): Promise<unknown>
-  /** 0.2.2+: resolve a step's admitted tool set. The batch-contract marker. */
+  /** DSH 0.2.2+: resolve a step's admitted tool set. The batch-contract marker. */
   resolve?(context: unknown): Promise<unknown>
   /** 0.2.2+: resolve one executable definition. */
   executable?(name: string, scope?: unknown, toolSet?: unknown): DshToolDefinition | undefined
-  /** 0.2.2+: read visible definitions. */
-  definitions?(scope?: unknown, toolSet?: unknown): readonly DshToolDefinition[]
 }
 
-/** One registered definition, as `ctx.tools.definitions` reports it. */
+/** One registered definition, as `ctx.tools.getAll` reports it in DSH 0.3.0+. */
 export interface DshToolDefinition extends DshToolSchema {
   readonly output?: unknown
 }

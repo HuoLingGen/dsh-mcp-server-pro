@@ -161,7 +161,7 @@ export class ApprovalBroker {
     if (this.disposed) return 'rejected'
     if (this.pending.size >= MAX_PENDING_APPROVALS) {
       this.log.warn(
-        '[dsh-as-mcp] %d approval requests are already waiting; refusing %s on session %s (fails closed)',
+        '[dsh-as-mcp-server] %d approval requests are already waiting; refusing %s on session %s (fails closed)',
         this.pending.size,
         input.toolName,
         input.sessionId,
@@ -215,7 +215,7 @@ export class ApprovalBroker {
         }
         const timer = setTimeout(() => {
           this.log.warn(
-            '[dsh-as-mcp] approval %s (%s on session %s) timed out after %d ms; answering rejected',
+            '[dsh-as-mcp-server] approval %s (%s on session %s) timed out after %d ms; answering rejected',
             notice.approvalId,
             notice.toolName,
             notice.sessionId,
@@ -243,7 +243,7 @@ export class ApprovalBroker {
             })
             .catch((error: unknown) => {
               this.log.warn(
-                '[dsh-as-mcp] elicitation for approval %s failed: %s',
+                '[dsh-as-mcp-server] elicitation for approval %s failed: %s',
                 notice.approvalId,
                 error instanceof Error ? error.message : String(error),
               )

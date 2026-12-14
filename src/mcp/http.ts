@@ -404,7 +404,7 @@ class LegacySessionManager {
     this.log = input.log
     this.stateless = legacyStatelessFallback(
       this.factory,
-      (error) => this.log.warn('[dsh-as-mcp] 2025-era request rejected:', error.message),
+      (error) => this.log.warn('[dsh-as-mcp-server] 2025-era request rejected:', error.message),
       { maxRequestBodySize: MAX_REQUEST_BYTES },
     )
     const timer = setInterval(() => this.evictIdle(), LEGACY_SESSION_SWEEP_MS)
@@ -441,10 +441,10 @@ class LegacySessionManager {
     for (const [sessionId, session] of this.sessions) {
       try {
         void Promise.resolve(session.server.server.sendResourceUpdated({ uri })).catch((error: unknown) => {
-          this.log.warn('[dsh-as-mcp] 2025-era push to session %s failed: %s', sessionId, errorText(error))
+          this.log.warn('[dsh-as-mcp-server] 2025-era push to session %s failed: %s', sessionId, errorText(error))
         })
       } catch (error) {
-        this.log.warn('[dsh-as-mcp] 2025-era push to session %s failed: %s', sessionId, errorText(error))
+        this.log.warn('[dsh-as-mcp-server] 2025-era push to session %s failed: %s', sessionId, errorText(error))
       }
     }
   }
@@ -486,7 +486,7 @@ class LegacySessionManager {
         return false
       } catch (error) {
         this.log.debug(
-          '[dsh-as-mcp] could not elicit an approval from a 2025-era client: %s',
+          '[dsh-as-mcp-server] could not elicit an approval from a 2025-era client: %s',
           error instanceof Error ? error.message : String(error),
         )
         return undefined
@@ -537,7 +537,7 @@ class LegacySessionManager {
       transport = opened
       entry = { server: created, transport: opened, lastSeen: Date.now() }
       opened.onerror = (error) => {
-        this.log.warn('[dsh-as-mcp] 2025-era transport error:', error.message)
+        this.log.warn('[dsh-as-mcp-server] 2025-era transport error:', error.message)
       }
       // `Server.connect` chains an existing `onclose` rather than replacing it,
       // so a transport closed from anywhere (eviction included) still drops its
@@ -582,7 +582,7 @@ class LegacySessionManager {
     const cutoff = Date.now() - LEGACY_SESSION_IDLE_MS
     for (const [sessionId, session] of [...this.sessions]) {
       if (session.lastSeen > cutoff) continue
-      this.log.info('[dsh-as-mcp] closing idle 2025-era session %s', sessionId)
+      this.log.info('[dsh-as-mcp-server] closing idle 2025-era session %s', sessionId)
       this.evict(sessionId)
     }
   }
@@ -598,7 +598,7 @@ class LegacySessionManager {
         oldestId = sessionId
       }
       if (oldestId === undefined) return
-      this.log.info('[dsh-as-mcp] evicting 2025-era session %s to stay under the cap', oldestId)
+      this.log.info('[dsh-as-mcp-server] evicting 2025-era session %s to stay under the cap', oldestId)
       this.evict(oldestId)
     }
   }
@@ -726,7 +726,7 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
     // `responseMode: 'json'` makes the SDK warn on every boot and drops
     // mid-call notifications. Both eras read either framing.
     legacy: 'reject',
-    onerror: (error) => log.warn('[dsh-as-mcp] request rejected:', error.message),
+    onerror: (error) => log.warn('[dsh-as-mcp-server] request rejected:', error.message),
   })
   // The driver arms watchers before this handler exists, so the link is made
   // here, once: publishes go through the handler's own bus and its per-stream
@@ -743,7 +743,7 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
   })
 
   const node = toNodeHandler(handler, {
-    onerror: (error) => log.warn('[dsh-as-mcp] transport error:', error.message),
+    onerror: (error) => log.warn('[dsh-as-mcp-server] transport error:', error.message),
   })
 
   /**
@@ -761,13 +761,13 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
     const sessionId = promptRequests.get(requestId)
     if (sessionId === undefined) return
     log.info(
-      '[dsh-as-mcp] cancellation for request %s: cancelling the turn in session %s',
+      '[dsh-as-mcp-server] cancellation for request %s: cancelling the turn in session %s',
       requestId,
       sessionId,
     )
     void Promise.resolve(deps.driver.cancelSession(sessionId)).catch((error: unknown) => {
       log.warn(
-        '[dsh-as-mcp] cancellation could not stop the turn: %s',
+        '[dsh-as-mcp-server] cancellation could not stop the turn: %s',
         error instanceof Error ? error.message : String(error),
       )
     })
@@ -823,7 +823,7 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
           maxRequestBodySize: MAX_REQUEST_BYTES,
         })
       } catch (error) {
-        log.warn('[dsh-as-mcp] could not convert the request:', errorText(error))
+        log.warn('[dsh-as-mcp-server] could not convert the request:', errorText(error))
         deny(res, 500, 'internal error')
         return
       }
@@ -833,7 +833,7 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
         // fallback for clients that ignore the session header. The manager
         // hands back a Web Response, which is streamed to the Node response.
         await writeWebResponse(res, await legacy.handle(request, body), (error) => {
-          log.warn('[dsh-as-mcp] 2025-era response failed:', error.message)
+          log.warn('[dsh-as-mcp-server] 2025-era response failed:', error.message)
         })
       } else {
         // 2026-07-28 traffic keeps the SDK adapter (and its per-request
@@ -894,7 +894,7 @@ export async function startListener(input: {
     // escape: DSH treats an unhandled rejection as fatal, and one failed
     // request must never take the host process down with it.
     void handler(req, res).catch((error: Error) => {
-      log.error('[dsh-as-mcp] request handling failed:', error.message)
+      log.error('[dsh-as-mcp-server] request handling failed:', error.message)
       if (res.headersSent) res.end()
       else deny(res, 500, 'internal error')
     })
@@ -919,7 +919,7 @@ export async function startListener(input: {
   // Advertise a dialable host: a wildcard bind is reported as loopback, matching
   // what `status()` reports for the same configuration.
   const url = `http://${advertisedHost(host)}:${boundPort}${path}`
-  log.info(`[dsh-as-mcp] MCP endpoint listening on ${url}`)
+  log.info(`[dsh-as-mcp-server] MCP endpoint listening on ${url}`)
 
   return {
     url,
@@ -1009,7 +1009,7 @@ export function registerStatusRoute(input: {
       try {
         body = JSON.stringify(await build())
       } catch (error) {
-        log.warn('[dsh-as-mcp] could not serialize the status payload', error)
+        log.warn('[dsh-as-mcp-server] could not serialize the status payload', error)
         body = '{}'
       }
       return new Response(body, {
@@ -1018,7 +1018,7 @@ export function registerStatusRoute(input: {
       })
     },
   })
-  log.info(`[dsh-as-mcp] settings panel status route registered at ${path}, inside DSH's auth fence`)
+  log.info(`[dsh-as-mcp-server] settings panel status route registered at ${path}, inside DSH's auth fence`)
   return dispose
 }
 
@@ -1040,6 +1040,6 @@ export function mountOnWebServer(input: {
     path,
     handler: (req, res) => handler(req as never, res as never),
   })
-  log.info(`[dsh-as-mcp] MCP endpoint also mounted on the DSH web server at ${path}`)
+  log.info(`[dsh-as-mcp-server] MCP endpoint also mounted on the DSH web server at ${path}`)
   return dispose
 }

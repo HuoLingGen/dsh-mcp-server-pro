@@ -95,6 +95,10 @@ describe('Config, as the harness reads it', () => {
     expect(marked).toEqual([
       'agentTools.allow',
       'agentTools.deny',
+      'agentTools.includePluginTools',
+      'agentTools.pluginAllow',
+      'agentTools.pluginDeny',
+      'agentTools.policy.blacklist',
       'approval.guardMutations',
       'approval.humanTimeoutMs',
       'approval.policy',
@@ -112,10 +116,14 @@ describe('Config, as the harness reads it', () => {
       'session.promptTimeoutMs',
       'session.provider',
       'session.scope',
+      'skills.default',
+      'skills.deny',
       'tools.agentTools',
       'tools.files',
       'tools.session',
+      'tools.sessionPrompt',
       'tools.shell',
+      'tools.trace',
       'tools.usage',
       'tools.workspace',
     ])
@@ -192,9 +200,9 @@ describe('plainConfig', () => {
 describe('SETTINGS_NAMESPACE', () => {
   it('is the bare package name, which is the Loader row id and the form key', () => {
     // `SettingsForms.describe()` keys a form by `entry.options.id`, and the row
-    // this plugin ships is inserted as `- id: dsh-as-mcp`. A namespace that
+    // this plugin ships is inserted as `- id: dsh-as-mcp-server`. A namespace that
     // disagreed with the row id would produce a form nobody could ever open.
-    expect(SETTINGS_NAMESPACE).toBe('dsh-as-mcp')
+    expect(SETTINGS_NAMESPACE).toBe('dsh-as-mcp-server')
   })
 })
 

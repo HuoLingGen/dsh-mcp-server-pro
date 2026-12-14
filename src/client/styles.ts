@@ -11,7 +11,7 @@
  */
 
 /** The plugin's id, used to attribute the injected style tag. */
-export const CLIENT_ID = 'dsh-as-mcp'
+export const CLIENT_ID = 'dsh-as-mcp-server'
 
 /** Panel stylesheet. */
 export const CSS = `
