@@ -15,6 +15,7 @@ describe('documentation drift', () => {
     const result = spawnSync(process.execPath, ['tools/check-docs.mjs'], {
       cwd: process.cwd(),
       encoding: 'utf8',
+      env: { ...process.env, DSH_DOCS_SKIP_ARTIFACT_CHECK: '1' },
     })
     expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0)
     expect(result.stdout).toContain('docs consistent:')

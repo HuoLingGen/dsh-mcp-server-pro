@@ -76,6 +76,21 @@ describe('the build ships both halves', () => {
   })
 })
 
+describe('tool-group bulk controls', () => {
+  it('adds scoped select-all and select-none actions to the tool switch group', async () => {
+    const section = await readFile(join(ROOT, 'src/client/section.tsx'), 'utf8')
+    expect(section).toContain("const supportsBulkToggle = group.fields.length > 0 && group.fields.every((field) => field.kind === 'toggle')")
+    expect(section).toContain('supportsBulkToggle && onBulkWrite !== undefined')
+    expect(section).toContain("group.fields.map((field) => ({ op: 'set' as const, path: [...field.path], value: enabled }))")
+    expect(section).toContain("t('group.tools.selectAll')")
+    expect(section).toContain("t('group.tools.selectNone')")
+    expect(zh['group.tools.selectAll']).toBe('全选')
+    expect(zh['group.tools.selectNone']).toBe('全不选')
+    expect(en['group.tools.selectAll']).toBe('Select all')
+    expect(en['group.tools.selectNone']).toBe('Select none')
+  })
+})
+
 describe('the client half is declared', () => {
   it('advertises a web client face pointing at a file that exists', async () => {
     expect(manifest.dsh?.client?.platform).toBe('web')

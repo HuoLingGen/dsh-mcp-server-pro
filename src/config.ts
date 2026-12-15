@@ -75,6 +75,14 @@ export interface AuthConfig {
   token: string
 }
 
+/** Optional OAuth 2.1 authorization-server surface for remote MCP clients. */
+export interface OAuthConfig {
+  /** Enable discovery, dynamic client registration and authorization-code + PKCE. */
+  enabled: boolean
+  /** Public base URL (origin only) clients use to reach this MCP server. */
+  issuer: string
+}
+
 /** Per-capability tool toggles, so an operator can narrow the exposed surface. */
 export interface ToolToggles {
   /** `workspace_create`, `workspace_list`. */
@@ -214,6 +222,7 @@ export interface ApprovalConfig {
 export interface Config {
   http: HttpConfig
   auth: AuthConfig
+  oauth: OAuthConfig
   tools: ToolToggles
   agentTools: AgentToolsConfig
   skills: SkillsConfig
@@ -372,7 +381,7 @@ export function normalizeConfig(input: unknown = {}): Config {
     issues.push(`configuration must be an object, got ${describe(input)}`)
   }
 
-  rejectUnknown(root, ['http', 'auth', 'tools', 'agentTools', 'skills', 'session', 'limits', 'approval'], 'config', issues)
+  rejectUnknown(root, ['http', 'auth', 'oauth', 'tools', 'agentTools', 'skills', 'session', 'limits', 'approval'], 'config', issues)
 
   const http = section(root, 'http', 'http', issues)
   rejectUnknown(http, ['enabled', 'host', 'port', 'path', 'mountOnWebServer'], 'http', issues)
@@ -399,6 +408,9 @@ export function normalizeConfig(input: unknown = {}): Config {
 
   const auth = section(root, 'auth', 'auth', issues)
   rejectUnknown(auth, ['token'], 'auth', issues)
+
+  const oauth = section(root, 'oauth', 'oauth', issues)
+  rejectUnknown(oauth, ['enabled', 'issuer'], 'oauth', issues)
 
   const tools = section(root, 'tools', 'tools', issues)
   rejectUnknown(tools, ['workspace', 'session', 'sessionPrompt', 'files', 'shell', 'agentTools', 'trace', 'usage'], 'tools', issues)
@@ -435,6 +447,10 @@ export function normalizeConfig(input: unknown = {}): Config {
       mountOnWebServer: bool(http, 'mountOnWebServer', fallback.http.mountOnWebServer, 'http', issues),
     },
     auth: { token: str(auth, 'token', fallback.auth.token, 'auth', issues) },
+    oauth: {
+      enabled: bool(oauth, 'enabled', fallback.oauth.enabled, 'oauth', issues),
+      issuer: str(oauth, 'issuer', fallback.oauth.issuer, 'oauth', issues).trim().replace(/\/$/, ''),
+    },
     tools: {
       workspace: bool(tools, 'workspace', fallback.tools.workspace, 'tools', issues),
       session: bool(tools, 'session', fallback.tools.session, 'tools', issues),
@@ -489,6 +505,39 @@ export function normalizeConfig(input: unknown = {}): Config {
     },
   }
 
+  if (config.oauth.enabled) {
+    if (!config.http.enabled && !config.http.mountOnWebServer) {
+      issues.push('oauth.enabled requires http.enabled or http.mountOnWebServer')
+    }
+    if (config.http.enabled && config.http.port === 0 && !config.http.mountOnWebServer) {
+      issues.push('oauth.enabled requires a fixed http.port or http.mountOnWebServer')
+    }
+    if (config.oauth.issuer === '') {
+      issues.push('oauth.issuer is required when oauth.enabled is true')
+    } else {
+      try {
+        const issuer = new URL(config.oauth.issuer)
+        if (issuer.pathname !== '/' || issuer.search !== '' || issuer.hash !== '' || issuer.username !== '' || issuer.password !== '') {
+          issues.push('oauth.issuer must be an origin without a path, query or fragment')
+        }
+        const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(issuer.hostname.toLowerCase())
+        if (issuer.protocol !== 'https:' && !(issuer.protocol === 'http:' && loopback)) {
+          issues.push('oauth.issuer must use HTTPS, except for localhost/loopback development')
+        }
+        const listenerHost = config.http.host.toLowerCase().replace(/^\[|\]$/g, '')
+        const listenerLoopback = ['localhost', '127.0.0.1', '::1'].includes(listenerHost)
+        if (config.http.enabled && issuer.protocol === 'http:' && loopback && !listenerLoopback) {
+          issues.push('an HTTP loopback oauth.issuer requires http.host to be loopback')
+        }
+        if (issuer.protocol !== 'https:' && issuer.protocol !== 'http:') {
+          issues.push('oauth.issuer must use HTTP or HTTPS')
+        }
+      } catch {
+        issues.push('oauth.issuer must be an absolute HTTP(S) URL')
+      }
+    }
+  }
+
   if (issues.length > 0) throw new ConfigValidationError(issues)
   return config
 }
@@ -521,6 +570,12 @@ export const Config = Schema.object({
     token: Schema.string().role('secret').volatile()
       .description('Pin the bearer token. Empty reads $DSH_HOME/dsh-as-mcp/token.'),
   }).description('Bearer-token admission.'),
+  oauth: Schema.object({
+    enabled: Schema.boolean().default(false).volatile()
+      .description('Enable the optional OAuth 2.1 authorization-code + PKCE surface.'),
+    issuer: Schema.string().default('').volatile()
+      .description('Public base URL (origin only), HTTPS except localhost; required when OAuth is enabled.'),
+  }).description('Optional OAuth 2.1 authentication.'),
   tools: Schema.object({
     workspace: Schema.boolean().default(DEFAULT_TOOLS.workspace).volatile()
       .description('Expose workspace_create and workspace_list.'),

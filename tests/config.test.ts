@@ -53,6 +53,7 @@ describe('cordis.patch.yml', () => {
     expect(config).toEqual({
       http: { enabled: true, host: '127.0.0.1', port: 8790, path: '/mcp', mountOnWebServer: false },
       auth: { token: '' },
+      oauth: { enabled: false, issuer: '' },
       tools: { workspace: true, session: true, sessionPrompt: true, files: true, shell: true, agentTools: true, trace: true, usage: true },
       // The patch spells out `agentTools` too. An empty `allow` means "keep the
       // built-in list", so the row and the schema still agree on the default.
@@ -109,6 +110,7 @@ describe('config loading through Cordis', () => {
     // Off by default: the standalone listener already covers every surface, and
     // mounting on the browser-facing web server changes that composition.
     expect(config.http.mountOnWebServer).toBe(false)
+    expect(config.oauth).toEqual({ enabled: false, issuer: '' })
     expect(config.approval.policy).toBe('inherit')
     expect(config.session.promptTimeoutMs).toBe(900_000)
     // Its own knob, not a reuse of the shell timeout: an operator tuning one
@@ -128,6 +130,16 @@ describe('config loading through Cordis', () => {
 
   it('accepts a config with no value at all', () => {
     expect(load(undefined).http.port).toBe(8790)
+  })
+
+  it('requires a public HTTPS issuer when OAuth is enabled', () => {
+    expect(() => load({ oauth: { enabled: true } })).toThrow(/oauth.issuer is required/)
+    expect(() => load({ oauth: { enabled: true, issuer: 'http://example.com' } })).toThrow(/HTTPS/)
+    expect(() => load({ oauth: { enabled: true, issuer: 'http://127.0.0.1:8790' } })).not.toThrow()
+    expect(() => load({ oauth: { enabled: true, issuer: 'https://mcp.example.com' } })).not.toThrow()
+    expect(() => load({ http: { port: 0 }, oauth: { enabled: true, issuer: 'https://mcp.example.com' } })).toThrow(/fixed http.port/)
+    expect(() => load({ http: { port: 0, mountOnWebServer: true }, oauth: { enabled: true, issuer: 'https://mcp.example.com' } })).not.toThrow()
+    expect(() => load({ http: { host: '0.0.0.0' }, oauth: { enabled: true, issuer: 'http://127.0.0.1:8790' } })).toThrow(/http.host to be loopback/)
   })
 
   it('reports every problem at once, not just the first', () => {

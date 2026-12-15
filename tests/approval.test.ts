@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 
 import { testConfig } from './harness.js'
@@ -61,7 +62,7 @@ function driverWith(options: {
 describe('approval.policy', () => {
   it('switches a created session to the unattended stance when set to allow', async () => {
     const { driver, policies } = driverWith({ policy: 'allow' })
-    const created = await driver.createSession({ cwd: '/tmp' })
+    const created = await driver.createSession({ cwd: tmpdir() })
 
     expect(policies).toHaveLength(1)
     expect(policies[0]?.policy).toBe('never')
@@ -71,7 +72,7 @@ describe('approval.policy', () => {
 
   it('leaves the harness alone under inherit (the default)', async () => {
     const { driver, policies } = driverWith({ policy: 'inherit' })
-    const created = await driver.createSession({ cwd: '/tmp' })
+    const created = await driver.createSession({ cwd: tmpdir() })
     expect(policies).toEqual([])
     expect(created.approvalPolicy).toBeUndefined()
     expect(created.approvalPolicyError).toBeUndefined()
@@ -79,7 +80,7 @@ describe('approval.policy', () => {
 
   it('reports the missing service instead of pretending the policy applied', async () => {
     const { driver, policies } = driverWith({ policy: 'allow', hasApprovalService: false })
-    const created = await driver.createSession({ cwd: '/tmp' })
+    const created = await driver.createSession({ cwd: tmpdir() })
     expect(policies).toEqual([])
     expect(created.approvalPolicy).toBeUndefined()
     expect(created.approvalPolicyError).toMatch(/no approval service/)
@@ -90,7 +91,7 @@ describe('approval.policy', () => {
       policy: 'allow',
       resolution: { error: new Error('agent is not live') },
     })
-    const created = await driver.createSession({ cwd: '/tmp' })
+    const created = await driver.createSession({ cwd: tmpdir() })
     expect(created.approvalPolicy).toBeUndefined()
     expect(created.approvalPolicyError).toMatch(/agent could not be resolved: agent is not live/)
   })

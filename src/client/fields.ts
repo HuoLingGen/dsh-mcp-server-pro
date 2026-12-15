@@ -69,6 +69,15 @@ export const GROUPS: readonly GroupSpec[] = [
     ],
   },
   {
+    id: 'oauth',
+    title: 'group.oauth.title',
+    description: 'group.oauth.description',
+    fields: [
+      { kind: 'toggle', path: ['oauth', 'enabled'], label: 'field.oauth.enabled', hint: 'field.oauth.enabled.hint' },
+      { kind: 'text', path: ['oauth', 'issuer'], label: 'field.oauth.issuer', hint: 'field.oauth.issuer.hint', placeholder: 'https://mcp.example.com' },
+    ],
+  },
+  {
     id: 'tools',
     title: 'group.tools.title',
     description: 'group.tools.description',

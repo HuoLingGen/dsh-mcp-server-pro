@@ -192,6 +192,22 @@ dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
 
 默认端点是 `http://127.0.0.1:8790/mcp`。
 
+### 可选 OAuth 2.1 认证
+
+OAuth **默认关闭**。可以在设置面板的「OAuth 认证」分组打开，也可以配置：
+
+```yaml
+oauth:
+  enabled: true
+  issuer: https://mcp.example.com
+```
+
+`issuer` 必须填写客户端实际访问的公开基础 origin，不带路径；公网部署必须使用 HTTPS，只有 localhost/loopback 开发环境允许 HTTP，且 loopback issuer 要求监听地址也绑定 loopback。使用插件自有监听器时，`http.port` 必须固定；只有同时启用 DSH Web Server 挂载时才允许 `port: 0`。MCP 端点必须通过插件监听器或 DSH Web Server 挂载对客户端可达。
+
+内置授权服务器实现 MCP 资源元数据（RFC 9728）、授权服务器发现（RFC 8414）、动态客户端注册、授权码流程、PKCE S256，以及绑定 MCP resource 的不透明 Bearer Token。浏览器授权页使用现有 DSH 端点令牌验证管理员身份，不额外引入一套密码。客户端注册信息持久化到 `$DSH_HOME/dsh-as-mcp/oauth-clients.json`；授权码和访问令牌保存在内存中。访问令牌有效期为一小时，重启 DSH 后客户端需要重新授权。不包含刷新令牌、外部身份提供商、数据库、反向代理或隧道依赖。
+
+启用 OAuth 后，OAuth 签发的 Bearer Token 和原有静态 DSH Token 都可以继续使用。关闭 OAuth 会禁用发现端点并使 OAuth 访问令牌失效，不改变静态令牌认证行为。
+
 无法设置请求头的客户端可以改用 `?token=<token>`。但优先用请求头：写在 URL 里的凭证可能被
 你的 shell 历史、反向代理的访问日志、或浏览器历史留下。DSH 自己不记录查询串
 （`webserver/src/index.ts:224`），插件也不记录 token，所以这更多是一个值得养成的习惯，而不是
@@ -856,6 +872,9 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-server-0.1.0.tgz
           host: 127.0.0.1
           port: 8790
           path: /mcp
+        oauth:
+          enabled: false
+          issuer: ''
         tools:
           workspace: true
           session: true
@@ -914,6 +933,9 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs \
       port: 8790             # 0 表示让系统分配空闲端口
       path: /mcp
       mountOnWebServer: false # 同时挂在 http://<dsh 主机>:<dsh web 端口>/mcp
+    oauth:
+      enabled: false
+      issuer: ''                 # 公开 origin；公网必须使用 HTTPS
     auth:
       # 整个 `token` 都不写：用 $DSH_HOME/dsh-as-mcp/token（首次运行自动生成）。
       # 不要写成 `token: ''`：只要这个键存在（哪怕是空串），设置面板就会认为

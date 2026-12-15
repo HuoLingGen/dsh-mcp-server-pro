@@ -14,6 +14,7 @@ import type {
   AgentToolsConfig,
   ApprovalConfig,
   AuthConfig,
+  OAuthConfig,
   Config,
   HttpConfig,
   LimitsConfig,
@@ -32,6 +33,9 @@ export const DEFAULT_HTTP = {
 
 /** {@link AuthConfig} defaults: no pinned token, so the file token is used. */
 export const DEFAULT_AUTH = { token: '' } as const satisfies AuthConfig
+
+/** {@link OAuthConfig} defaults: OAuth stays off until explicitly configured. */
+export const DEFAULT_OAUTH = { enabled: false, issuer: '' } as const satisfies OAuthConfig
 
 /** {@link ToolToggles} defaults: every group exposed. */
 export const DEFAULT_TOOLS = {
@@ -147,6 +151,7 @@ export function defaultConfig(): Config {
   return {
     http: { ...DEFAULT_HTTP },
     auth: { ...DEFAULT_AUTH },
+    oauth: { ...DEFAULT_OAUTH },
     tools: { ...DEFAULT_TOOLS },
     agentTools: {
       allow: [...DEFAULT_AGENT_TOOLS.allow],

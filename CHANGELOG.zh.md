@@ -8,6 +8,8 @@
 
 ## 0.63.0
 
+- **新增可选 OAuth 2.1 授权服务器**：提供 MCP 资源元数据、授权服务器发现、动态客户端注册、授权码 + PKCE S256、使用现有 DSH 令牌的管理员授权确认、绑定 resource 的不透明 Bearer Token，并持久化客户端注册信息。默认关闭；启用后原有静态 Bearer Token 仍可用。不引入网关、隧道、数据库或外部身份提供商依赖。
+- **修复 Windows 测试与文件系统兼容性**：移除 POSIX 临时路径、`/dev/null` 假设和不适用的权限位断言；目录符号链接在 Windows 优先使用 junction，仅在系统权限确实不允许创建链接时跳过该能力测试。
 - **包名与插件标识统一更名为 `dsh-as-mcp-server`**：npm 包名、Cordis bundle id、设置命名空间、MCP server identity 和 stdio 命令均使用新名称。为升级兼容，GitHub 仓库地址、`$DSH_HOME/dsh-as-mcp` token/owned 数据目录、`DSH_AS_MCP_*` 环境变量、status 路由、Bearer realm 和 request-id 前缀保持不变。
 - **兼容 DSH 0.3**：适配 Agent 工具注册表与批量执行 API，保留结构化工具错误，隔离不可用的 Agent 注册表，并在不触发模型轮次的前提下记录外部工具执行轨迹。
 

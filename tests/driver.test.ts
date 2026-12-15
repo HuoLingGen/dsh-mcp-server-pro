@@ -317,7 +317,7 @@ describe('session.scope: owned', () => {
       message: { role: 'tool', toolCallId: 'call-1', content: [{ type: 'text', text: 'mine' }] },
     }, 1))
     const driver = scoped(sessions, 'owned')
-    await driver.createSession({ cwd: '/tmp' })
+    await driver.createSession({ cwd: tmpdir() })
     await expect(driver.readToolResult({ sessionId: 'session-1', callId: 'call-1', maxChars: 100 }))
       .resolves.toMatchObject({ callId: 'call-1', text: 'mine' })
   })
@@ -325,7 +325,7 @@ describe('session.scope: owned', () => {
   it('allows a session it created and forked', async () => {
     const sessions = fakeSessions([userMessage('req-1', 'hi', 0)])
     const driver = scoped(sessions, 'owned')
-    const created = await driver.createSession({ cwd: '/tmp' })
+    const created = await driver.createSession({ cwd: tmpdir() })
     expect(created.sessionId).toBe('session-1')
     await expect(driver.readTranscript('session-1', 10)).resolves.toBeDefined()
     expect(driver.ownsSession('session-1')).toBe(true)
@@ -340,7 +340,7 @@ describe('session.scope: owned', () => {
       ],
     })
     const driver = scoped(sessions, 'owned')
-    await driver.createSession({ cwd: '/tmp' })
+    await driver.createSession({ cwd: tmpdir() })
     const listed = await driver.listSessions(10)
     expect(listed.sessions.map((entry) => entry.sessionId)).toEqual(['session-1'])
     expect(listed.total).toBe(1)
@@ -356,7 +356,7 @@ describe('session.scope: owned', () => {
       hasMore: false,
     })
     const driver = scoped(sessions, 'owned')
-    await driver.createSession({ cwd: '/tmp' })
+    await driver.createSession({ cwd: tmpdir() })
     const result = await driver.searchSessions({ query: 'x' })
     expect(result.items.map((item) => item.sessionId)).toEqual(['session-1'])
     expect(result.hidden).toBe(1)
@@ -370,7 +370,7 @@ describe('session.scope: owned', () => {
     try {
       const sessions = fakeSessions([userMessage('req-1', 'hi', 0)])
       const first = scoped(sessions, 'owned')
-      const created = await first.createSession({ cwd: '/tmp' })
+      const created = await first.createSession({ cwd: tmpdir() })
       expect(created.sessionId).toBe('session-1')
 
       // A fresh driver is what a plugin reload looks like: nothing in memory.
@@ -401,7 +401,7 @@ describe('session.scope: owned', () => {
       ],
     })
     const driver = scoped(sessions, 'owned')
-    await driver.createSession({ cwd: '/tmp' })
+    await driver.createSession({ cwd: tmpdir() })
     // The subagent session is part of the owned tree: its transcript is the cost
     // of the owned session, so reading it is allowed.
     await expect(driver.readTranscript('session-child', 10)).resolves.toBeDefined()
@@ -1705,9 +1705,9 @@ describe('DshDriver.createSession', () => {
     // The schema says provider and model are paired. Ignoring the half would leave
     // the caller believing a route was selected, and creating first would leave a
     // live session behind while the call reports failure.
-    await expect(driver.createSession({ cwd: '/tmp', provider: 'deepseek' }))
+    await expect(driver.createSession({ cwd: tmpdir(), provider: 'deepseek' }))
       .rejects.toThrow(/provider and model together/)
-    await expect(driver.createSession({ cwd: '/tmp', model: 'deepseek-chat' }))
+    await expect(driver.createSession({ cwd: tmpdir(), model: 'deepseek-chat' }))
       .rejects.toThrow(/provider and model together/)
     expect(sessions.creates).toHaveLength(0)
   })
@@ -1725,7 +1725,7 @@ describe('DshDriver.createSession', () => {
       ...base,
       session: { ...base.session, provider: 'deepseek', model: '' },
     }))
-    const created = await driver.createSession({ cwd: '/tmp' })
+    const created = await driver.createSession({ cwd: tmpdir() })
     expect(sessions.creates).toHaveLength(1)
     expect(created.modelSelectionError).toMatch(/without its counterpart/)
   })
@@ -1756,7 +1756,7 @@ describe('DshDriver.createSession', () => {
     sessions.unroutable.add('no-such/model')
 
     const created = await driver.createSession({
-      cwd: '/tmp',
+      cwd: tmpdir(),
       provider: 'no-such',
       model: 'model',
     })
@@ -1806,7 +1806,7 @@ describe('DshDriver.createSession', () => {
     await expect(driver.createSession({ cwd: file })).rejects.toThrow(/not a directory/)
   })
 
-  it('canonicalises a symlinked session directory to its real location', async () => {
+  it('canonicalises a symlinked session directory to its real location', async (context) => {
     // The boundary must be the directory that exists, not the name it was reached
     // by, or a symlink would place the real containment root somewhere the policy
     // never agreed to.
@@ -1815,7 +1815,12 @@ describe('DshDriver.createSession', () => {
     const real = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-cwd-real-'))
     const link = join(mkdtempSync(join(tmpdir(), 'dsh-as-mcp-cwd-link-')), 'link')
     scratch.push(real, dirname(link))
-    symlinkSync(real, link)
+    try {
+      symlinkSync(real, link, process.platform === 'win32' ? 'junction' : 'dir')
+    } catch (error) {
+      if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes((error as NodeJS.ErrnoException).code ?? '')) context.skip()
+      throw error
+    }
 
     await driver.createSession({ cwd: link })
 
@@ -1921,7 +1926,7 @@ describe('DshDriver capability gating', () => {
     const driver = new DshDriver(ctx, () => testConfig())
 
     await expect(driver.listWorkspaces()).rejects.toThrow(/workspaceRegistry/)
-    await expect(driver.createSession({ cwd: '/tmp' })).rejects.toThrow(/sessionController/)
+    await expect(driver.createSession({ cwd: tmpdir() })).rejects.toThrow(/sessionController/)
     expect(driver.describeCapabilities()).toMatchObject({
       workspaceRegistry: false,
       sessionController: false,

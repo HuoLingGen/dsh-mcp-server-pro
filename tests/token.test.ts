@@ -38,7 +38,7 @@ describe('resolveToken', () => {
     expect(resolved.token).toMatch(/^[A-Za-z0-9_-]{40,}$/)
     expect(resolved.file).toBe(join(home, 'dsh-as-mcp', 'token'))
     expect(readFileSync(resolved.file, 'utf8').trim()).toBe(resolved.token)
-    expect(statSync(resolved.file).mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') expect(statSync(resolved.file).mode & 0o777).toBe(0o600)
   })
 
   it('reuses the token it generated last time', () => {
@@ -54,15 +54,20 @@ describe('resolveToken', () => {
     resolveToken('')
     // The directory holds a credential; the default 0755 would advertise its
     // existence and metadata to every local user even with a 0600 file inside.
-    expect(statSync(join(home, 'dsh-as-mcp')).mode & 0o777).toBe(0o700)
+    if (process.platform !== 'win32') expect(statSync(join(home, 'dsh-as-mcp')).mode & 0o777).toBe(0o700)
   })
 
-  it('does not read or write through a symlink at the token path', () => {
+  it('does not read or write through a symlink at the token path', (context) => {
     const home = withHome()
     mkdirSync(join(home, 'dsh-as-mcp'), { recursive: true })
     const victim = join(home, 'innocent.txt')
     writeFileSync(victim, 'do not touch\n')
-    symlinkSync(victim, join(home, 'dsh-as-mcp', 'token'))
+    try {
+      symlinkSync(victim, join(home, 'dsh-as-mcp', 'token'))
+    } catch (error) {
+      if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes((error as NodeJS.ErrnoException).code ?? '')) context.skip()
+      throw error
+    }
 
     const resolved = resolveToken('')
 
@@ -81,8 +86,11 @@ describe('resolveToken', () => {
   })
 
   it('never throws when the home cannot be written, and says so', () => {
-    // `/dev/null/...` cannot hold a directory: mkdir fails with ENOTDIR.
-    process.env.DSH_HOME = '/dev/null/dsh-home'
+    // A regular file cannot be used as a home directory on any platform.
+    const home = withHome()
+    const blocker = join(home, 'not-a-directory')
+    writeFileSync(blocker, 'file')
+    process.env.DSH_HOME = blocker
     const resolved = resolveToken('')
     // The endpoint must stay authenticated even when it cannot persist the secret.
     expect(resolved.source).toBe<TokenSource>('ephemeral')
@@ -90,7 +98,10 @@ describe('resolveToken', () => {
   })
 
   it('mints a distinct ephemeral token per process rather than a shared constant', () => {
-    process.env.DSH_HOME = '/dev/null/dsh-home'
+    const home = withHome()
+    const blocker = join(home, 'not-a-directory')
+    writeFileSync(blocker, 'file')
+    process.env.DSH_HOME = blocker
     expect(resolveToken('').token).not.toBe(resolveToken('').token)
   })
 })

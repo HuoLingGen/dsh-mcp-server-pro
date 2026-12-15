@@ -97,9 +97,10 @@ export function resolveToken(configured: string): ResolvedToken {
 
   const token = randomBytes(32).toString('base64url')
   try {
-    // Mode 0700: the directory holds a credential, and the default 0755 would
-    // make its existence and metadata world-readable even though the file
-    // itself is 0600. With `recursive`, the mode applies to what is created.
+    // POSIX: mode 0700 keeps the credential directory private and 0600 keeps
+    // the token private. Windows does not enforce these POSIX mode bits; the
+    // token inherits the DSH_HOME directory's Windows ACL instead. Keep the
+    // token under the user's DSH_HOME rather than a shared temporary directory.
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     writeFileSync(file, `${token}\n`, { mode: 0o600 })
   } catch {

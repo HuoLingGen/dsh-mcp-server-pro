@@ -834,7 +834,7 @@ describe('DshDriver.sessionUsage', () => {
     const { driver } = makeDriver(harness, { session: { scope: 'owned' } })
     // Only a session this endpoint creates is visible under `owned`; the subagent
     // session below it is part of the tree.
-    await driver.createSession({ cwd: '/tmp' })
+    await driver.createSession({ cwd: tmpdir() })
     const report = await driver.sessionUsage({ all: true, limit: 10 })
     expect(report.sessions.map((row) => row.sessionId)).toEqual(['session-1', 'session-child'])
     expect((report.notes ?? []).some((note) => /session\.scope is "owned"/.test(note))).toBe(true)

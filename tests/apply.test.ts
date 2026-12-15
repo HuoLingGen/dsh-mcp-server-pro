@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { existsSync } from 'node:fs'
@@ -63,6 +64,7 @@ function pluginConfig(overrides: {
   mountOnWebServer?: boolean
   token?: string
   enabled?: boolean
+  oauth?: Config['oauth']
 }): Config {
   return {
     http: {
@@ -73,6 +75,7 @@ function pluginConfig(overrides: {
       mountOnWebServer: overrides.mountOnWebServer ?? false,
     },
     auth: { token: overrides.token ?? TOKEN },
+    oauth: overrides.oauth ?? { enabled: false, issuer: '' },
     tools: { workspace: true, session: true, sessionPrompt: true, files: true, shell: true, agentTools: true, trace: true, usage: true, ...overrides.tools },
     agentTools: { ...DEFAULT_AGENT_TOOLS, allow: [...DEFAULT_AGENT_TOOLS.allow], deny: [...DEFAULT_AGENT_TOOLS.deny], pluginAllow: [], pluginDeny: [] },
     skills: { default: 'allow', deny: [] },
@@ -165,8 +168,8 @@ afterEach(async () => {
 })
 
 describe('plugin metadata', () => {
-  it('is named dsh-as-mcp and requires no injected service', () => {
-    expect(name).toBe('dsh-as-mcp')
+  it('is named dsh-as-mcp-server and requires no injected service', () => {
+    expect(name).toBe('dsh-as-mcp-server')
     // The whole capability-gating design rests on this: the loader must mount
     // the plugin even where no session, fs, or web service exists.
     expect(inject).toEqual([])
@@ -204,6 +207,92 @@ describe('apply() in a bare profile', () => {
     // to add to the profile rather than reading a stack trace.
     expect(text).toContain('workspaceRegistry')
     expect(text).toContain('dsh-base')
+  })
+})
+
+describe('optional OAuth integration', () => {
+  it('serves discovery metadata, challenges unauthorized clients, and keeps the static token compatible', async () => {
+    const port = await freePort()
+    const issuer = `http://127.0.0.1:${port}`
+    const { url } = await bootWithContext(() => pluginConfig({
+      port,
+      oauth: { enabled: true, issuer },
+    }))
+
+    const metadata = await fetch(`${issuer}/.well-known/oauth-protected-resource/mcp`)
+    expect(metadata.status).toBe(200)
+    expect(await metadata.json()).toMatchObject({
+      resource: `${issuer}/mcp`,
+      authorization_servers: [issuer],
+    })
+
+    const denied = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    })
+    expect(denied.status).toBe(401)
+    expect(denied.headers.get('www-authenticate')).toContain('resource_metadata=')
+
+    const redirectUri = 'http://127.0.0.1:43210/callback'
+    const registration = await fetch(`${issuer}/oauth/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'DSH integration test', redirect_uris: [redirectUri] }),
+    })
+    expect(registration.status).toBe(201)
+    const client = await registration.json() as { client_id: string }
+    const verifier = randomBytes(32).toString('base64url')
+    const challenge = createHash('sha256').update(verifier).digest('base64url')
+    const state = randomBytes(18).toString('base64url')
+    const authorizeQuery = new URLSearchParams({
+      response_type: 'code',
+      client_id: client.client_id,
+      redirect_uri: redirectUri,
+      state,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      resource: `${issuer}/mcp`,
+    })
+    const authorizePage = await fetch(`${issuer}/oauth/authorize?${authorizeQuery}`)
+    expect(authorizePage.status).toBe(200)
+    const nonce = /name="nonce" value="([^"]+)"/.exec(await authorizePage.text())?.[1]
+    expect(nonce).toBeTruthy()
+    const approval = await fetch(`${issuer}/oauth/authorize`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { origin: issuer, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ nonce: nonce!, password: TOKEN, consent: 'yes' }),
+    })
+    expect(approval.status).toBe(302)
+    const code = new URL(approval.headers.get('location')!).searchParams.get('code')!
+    const tokenResponse = await fetch(`${issuer}/oauth/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: client.client_id,
+        redirect_uri: redirectUri,
+        code,
+        code_verifier: verifier,
+        resource: `${issuer}/mcp`,
+      }),
+    })
+    expect(tokenResponse.status).toBe(200)
+    const oauthToken = (await tokenResponse.json() as { access_token: string }).access_token
+    const oauthCall = await fetch(url, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${oauthToken}`,
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+    })
+    expect(oauthCall.status).toBe(200)
+
+    const legacy = await rpc(url, { jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} })
+    expect(legacy.status).toBe(200)
   })
 })
 
@@ -285,6 +374,66 @@ describe('apply() with harness services present', () => {
     // Named directory, and the argument that fixes it — not `ENOENT: realpath`.
     expect(text).toContain(target)
     expect(text).toContain('createDirectory')
+  })
+
+  it('mounts OAuth discovery and authorization endpoints on the DSH web server when enabled', async () => {
+    const port = await freePort()
+    const issuer = `http://127.0.0.1:${port}`
+    const registered: { kind: string; path: string; handler: unknown }[] = []
+    await bootWithContext((root) => {
+      root.provide('webServer', {
+        register: (route: { kind: string; path: string; handler: unknown }) => {
+          registered.push(route)
+          return () => undefined
+        },
+      })
+      return pluginConfig({
+        port,
+        mountOnWebServer: true,
+        oauth: { enabled: true, issuer },
+      })
+    })
+    const deadline = Date.now() + 5_000
+    while (registered.length < 7 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    const paths = registered.map((route) => route.path)
+    expect(paths).toContain('/mcp')
+    expect(paths).toContain('/.well-known/oauth-protected-resource/mcp')
+    expect(paths).toContain('/.well-known/oauth-authorization-server')
+    expect(paths).toContain('/oauth/register')
+    expect(paths).toContain('/oauth/authorize')
+    expect(paths).toContain('/oauth/token')
+    expect(registered.every((route) => route.kind === 'exact')).toBe(true)
+  })
+
+  it('adds and removes OAuth routes when the live settings switch changes', async () => {
+    const port = await freePort()
+    const issuer = `http://127.0.0.1:${port}`
+    const registered: { kind: string; path: string; active: boolean }[] = []
+    const config = pluginConfig({ port, mountOnWebServer: true })
+    const { root } = await bootWithContext((context) => {
+      context.provide('webServer', {
+        register: (route: { kind: string; path: string; handler: unknown }) => {
+          const entry = { kind: route.kind, path: route.path, active: true }
+          registered.push(entry)
+          return () => { entry.active = false }
+        },
+      })
+      return config
+    })
+    const activePaths = () => registered.filter((route) => route.active).map((route) => route.path)
+    expect(activePaths()).toEqual(['/mcp'])
+
+    const live = liveConfig(root, config)
+    live.set({ ...config, oauth: { enabled: true, issuer } })
+    await until(() => activePaths().includes('/oauth/register'), 'OAuth routes mounted')
+    expect(activePaths()).toContain('/.well-known/oauth-authorization-server')
+    expect(activePaths()).toContain('/oauth/token')
+
+    live.set({ ...config, oauth: { enabled: false, issuer: '' } })
+    await until(() => activePaths().length === 1, 'OAuth routes unmounted')
+    expect(activePaths()).toEqual(['/mcp'])
   })
 
   it('mounts on the DSH web server as an exact route when asked', async () => {
@@ -456,7 +605,7 @@ describe('approval answerer', () => {
     })
 
     // Ownership is established by creating the session through this plugin.
-    const created = JSON.parse((await callTool(url, 'session_create', { cwd: '/tmp' })).text) as {
+    const created = JSON.parse((await callTool(url, 'session_create', { cwd: tmpdir() })).text) as {
       sessionId: string
     }
     expect(created.sessionId).toBe('session-owned')
@@ -611,8 +760,10 @@ describe('endpoint lifecycle', () => {
       const token = (await readFile(path, 'utf8')).trim()
       expect(token.length).toBeGreaterThan(20)
       // The token is a secret: the file must not be group- or world-readable.
-      const mode = (await stat(path)).mode & 0o777
-      expect(mode).toBe(0o600)
+      if (process.platform !== 'win32') {
+        const mode = (await stat(path)).mode & 0o777
+        expect(mode).toBe(0o600)
+      }
     } finally {
       if (previous === undefined) delete process.env.DSH_HOME
       else process.env.DSH_HOME = previous
@@ -684,7 +835,7 @@ describe('endpoint lifecycle', () => {
     expect(attempts).toBe(afterBoot + 2)
   })
 
-  it('says so when the token path is not a regular file, instead of implying it was read', async () => {
+  it('says so when the token path is not a regular file, instead of implying it was read', async (context) => {
     // Reproduces the live finding: with a symlink at the token path, the boot
     // lines used to read "read from ephemeral" and "… fingerprint … read from
     // <the token path>" — the second of which is false, because that path is
@@ -697,7 +848,12 @@ describe('endpoint lifecycle', () => {
     try {
       await mkdir(join(home, 'dsh-as-mcp'), { recursive: true })
       await writeFile(join(home, 'victim.txt'), 'not a credential\n')
-      await symlink(join(home, 'victim.txt'), join(home, 'dsh-as-mcp', 'token'))
+      try {
+        await symlink(join(home, 'victim.txt'), join(home, 'dsh-as-mcp', 'token'))
+      } catch (error) {
+        if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes((error as NodeJS.ErrnoException).code ?? '')) context.skip()
+        throw error
+      }
 
       const port = await freePort()
       const lines: string[] = []

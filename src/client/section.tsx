@@ -220,17 +220,26 @@ function Group({
   value,
   disabled,
   onWrite,
+  onBulkWrite,
 }: {
   t(key: string): string
   group: GroupSpec
   value: unknown
   disabled: boolean
   onWrite(field: FieldSpec, next: unknown): void
+  onBulkWrite?(enabled: boolean): void
 }) {
+  const supportsBulkToggle = group.fields.length > 0 && group.fields.every((field) => field.kind === 'toggle')
   return (
     <section className="dshmcp_group">
       <h3 className="dshmcp_groupTitle">{t(group.title)}</h3>
       <p className="dshmcp_groupDesc">{t(group.description)}</p>
+      {supportsBulkToggle && onBulkWrite !== undefined && (
+        <div className="dshmcp_control">
+          <button className="dshmcp_btn" type="button" disabled={disabled} onClick={() => onBulkWrite(true)}>{t('group.tools.selectAll')}</button>
+          <button className="dshmcp_btn" type="button" disabled={disabled} onClick={() => onBulkWrite(false)}>{t('group.tools.selectNone')}</button>
+        </div>
+      )}
       <div className="dshmcp_rows">
         {group.fields.map((field) => (
           <FieldRow
@@ -713,6 +722,10 @@ export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
             disabled={!writable}
             onWrite={(field, next) => {
               void write(field.path, next)
+            }}
+            onBulkWrite={(enabled) => {
+              setWriteError(false)
+              void store.mutate(group.fields.map((field) => ({ op: 'set' as const, path: [...field.path], value: enabled })), snapshot.revision).catch(() => setWriteError(true))
             }}
           />
           {group.id === 'skills' && (

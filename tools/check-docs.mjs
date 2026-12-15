@@ -242,6 +242,7 @@ const renderDefault = (value) => (typeof value === 'string' ? value : String(val
 const sampleExpectations = [
   ['http.enabled', 'DEFAULT_HTTP'], ['http.host', 'DEFAULT_HTTP'], ['http.port', 'DEFAULT_HTTP'],
   ['http.path', 'DEFAULT_HTTP'], ['http.mountOnWebServer', 'DEFAULT_HTTP'],
+  ['oauth.enabled', 'DEFAULT_OAUTH'], ['oauth.issuer', 'DEFAULT_OAUTH'],
   ['tools.workspace', 'DEFAULT_TOOLS'], ['tools.session', 'DEFAULT_TOOLS'], ['tools.files', 'DEFAULT_TOOLS'],
   ['tools.shell', 'DEFAULT_TOOLS'], ['tools.agentTools', 'DEFAULT_TOOLS'], ['tools.usage', 'DEFAULT_TOOLS'],
   ['session.agentPreset', 'DEFAULT_SESSION'], ['session.provider', 'DEFAULT_SESSION'],
@@ -557,7 +558,12 @@ for (const entry of files) {
   if (['tools', 'src', 'tests'].some((dir) => entry === dir || entry.startsWith(`${dir}/`))) {
     problems.push(`package.json files: "${entry}" is maintainer-only`)
   }
-  if (!existsSync(entry)) problems.push(`package.json files: "${entry}" does not exist`)
+  // During Vitest, client-half.test.ts runs the declared build concurrently and
+  // tsdown temporarily removes lib/. Release checks run without this flag and
+  // still verify every packaged path exists after the build.
+  if (process.env.DSH_DOCS_SKIP_ARTIFACT_CHECK !== '1' && !existsSync(entry)) {
+    problems.push(`package.json files: "${entry}" does not exist`)
+  }
 }
 for (const required of ['lib', 'bin', 'cordis.patch.yml', 'README.md', 'README.zh.md', 'CHANGELOG.md', 'CHANGELOG.zh.md']) {
   if (!files.includes(required)) problems.push(`package.json files is missing "${required}"`)

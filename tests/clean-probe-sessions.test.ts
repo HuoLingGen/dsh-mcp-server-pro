@@ -191,13 +191,18 @@ describe('tools/clean-probe-sessions.mjs', { timeout: 30_000 }, () => {
     expect(remaining(store, REAL_KEY)).toEqual(['session-sourceless'])
   })
 
-  it('does not follow a symlinked workspace key', () => {
+  it('does not follow a symlinked workspace key', (context) => {
     const store = home()
     const outside = mkdtempSync(join(tmpdir(), 'clean-probe-outside-'))
     session(outside, REAL_KEY, 'session-outside', [pluginPrompt('x')])
     mkdirSync(join(store, 'sessions'), { recursive: true })
     // A link under sessions/ that points at another store's workspace directory.
-    symlinkSync(join(outside, 'sessions', REAL_KEY), join(store, 'sessions', '--Users-linked--'))
+    try {
+      symlinkSync(join(outside, 'sessions', REAL_KEY), join(store, 'sessions', '--Users-linked--'), process.platform === 'win32' ? 'junction' : 'dir')
+    } catch (error) {
+      if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes((error as NodeJS.ErrnoException).code ?? '')) context.skip()
+      throw error
+    }
     const applied = run(store, ['--yes', '--fresh-mins', '0'])
     expect(applied.code).toBe(0)
     expect(applied.output).toContain('0 of 0 session(s) are check artifacts')

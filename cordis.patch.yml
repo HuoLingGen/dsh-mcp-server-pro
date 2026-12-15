@@ -33,6 +33,11 @@
           # reachable at http://127.0.0.1:<dsh port>/mcp. Off by default because
           # that server is part of the browser-facing composition.
           mountOnWebServer: false
+        oauth:
+          # Optional OAuth 2.1 authorization-code + PKCE server. Off by default.
+          enabled: false
+          # Public base origin (no path); HTTPS is required outside loopback.
+          issuer: ''
         # `auth.token` is deliberately NOT restated here. Leaving it absent means
         # "read $DSH_HOME/dsh-as-mcp/token, and generate + persist a fresh token
         # when that file does not exist yet" — the same meaning an empty string

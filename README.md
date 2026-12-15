@@ -162,6 +162,22 @@ existing tokens and owned-session records. Do not rename it to `dsh-as-mcp-serve
 
 The default endpoint is `http://127.0.0.1:8790/mcp`.
 
+### Optional OAuth 2.1
+
+OAuth is **off by default**. Enable it in the settings panel under **OAuth authentication**, or set:
+
+```yaml
+oauth:
+  enabled: true
+  issuer: https://mcp.example.com
+```
+
+`issuer` must be the public base origin (no path); public deployments require HTTPS. HTTP is accepted only for localhost/loopback development, and a loopback issuer requires a loopback listener. With the plugin listener, `http.port` must be fixed; `port: 0` is usable only when the DSH web-server mount is also enabled. The MCP endpoint must be reachable through the configured listener or the DSH web-server mount.
+
+The built-in authorization server implements MCP resource metadata (RFC 9728), authorization-server discovery (RFC 8414), dynamic client registration, authorization-code flow, PKCE S256 and resource-bound opaque bearer tokens. The browser consent page asks for the existing DSH endpoint token; it does not introduce another password. Client registrations are persisted under `$DSH_HOME/dsh-as-mcp/oauth-clients.json`; authorization codes and access tokens are held in memory. Access tokens expire after one hour, and restarting DSH requires clients to authorize again. No refresh-token flow, external identity provider, database, reverse proxy or tunnel is required.
+
+When OAuth is enabled, both OAuth-issued bearer tokens and the existing static DSH token continue to work. Turning OAuth off disables discovery and invalidates OAuth access tokens without changing the static-token behavior.
+
 A client that cannot set a header may pass `?token=<token>` instead. Prefer the header: a
 credential in a URL is one your shell history, a reverse proxy's access log, or a browser's
 history may keep. DSH itself does not log query strings (`webserver/src/index.ts:224`) and the
@@ -933,6 +949,9 @@ Edit `~/.dsh/profiles/desktop/cordis.patch.yml` (replace the `[]`):
           host: 127.0.0.1
           port: 8790
           path: /mcp
+        oauth:
+          enabled: false
+          issuer: ''
         tools:
           workspace: true
           session: true
@@ -996,6 +1015,9 @@ key named, because a silently ignored typo means your override is not being appl
       port: 8790             # 0 asks the OS for a free port
       path: /mcp
       mountOnWebServer: false # also serve at http://<dsh host>:<dsh web port>/mcp
+    oauth:
+      enabled: false
+      issuer: ''                 # public origin; HTTPS outside loopback
     auth:
       # Leave `token` out entirely to use $DSH_HOME/dsh-as-mcp/token (generated on
       # first run). Do not write `token: ''`: a present value, even empty, reads as

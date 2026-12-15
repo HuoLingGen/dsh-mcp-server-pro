@@ -17,6 +17,7 @@ import {
 } from './mcp/http.js'
 import { maskToken, resolveToken } from './mcp/token.js'
 import { EndpointPushes } from './mcp/push.js'
+import { createOAuthServer } from './mcp/oauth.js'
 import { EventFeeds } from './mcp/feeds.js'
 import { ApprovalBroker } from './mcp/approvals.js'
 import { installTrace } from './mcp/trace.js'
@@ -267,12 +268,21 @@ export function apply(ctx: Context, config: unknown): void {
     }
   }, 'dsh-as-mcp-server push feeds')
   const deps: ToolDeps = { driver, getConfig, connection, status, log, feeds, approvals }
+  const oauth = createOAuthServer({
+    getConfig,
+    getOperatorToken: () => effectiveToken().token,
+    onPersistenceError: (error) => log.warn(
+      '[dsh-as-mcp-server] OAuth client registry persistence warning: %s',
+      error instanceof Error ? error.message : String(error),
+    ),
+  })
 
   const requestHandler = createRequestHandler({
     deps,
     getToken: () => effectiveToken().token,
     log,
     pushes,
+    oauth,
   })
   if (requestHandler.elicitApproval !== undefined) {
     const elicit = requestHandler.elicitApproval
@@ -291,13 +301,18 @@ export function apply(ctx: Context, config: unknown): void {
   }
 
   /** Everything that decides *where* the endpoint lives. */
-  const signatureOf = (current: DshAsMcpConfig): string => [
-    current.http.enabled,
-    current.http.host,
-    current.http.port,
-    current.http.path,
-    current.http.mountOnWebServer,
-  ].join('|')
+  const signatureOf = (current: DshAsMcpConfig): string => {
+    oauth.syncConfig()
+    return [
+      current.http.enabled,
+      current.http.host,
+      current.http.port,
+      current.http.path,
+      current.http.mountOnWebServer,
+      current.oauth.enabled,
+      current.oauth.issuer,
+    ].join('|')
+  }
 
   /**
    * Move the endpoint to match the current configuration.
@@ -328,7 +343,12 @@ export function apply(ctx: Context, config: unknown): void {
 
       if (current.http.enabled) {
         try {
-          const started = await startListener({ config: current, handler: requestHandler.handle, log })
+          const started = await startListener({
+            config: current,
+            handler: requestHandler.handle,
+            acceptPath: requestHandler.isOAuthPath,
+            log,
+          })
           // The plugin may have been torn down while the bind was in flight;
           // dismantle what was just started rather than leaving it behind.
           if (disposed) {
@@ -339,8 +359,8 @@ export function apply(ctx: Context, config: unknown): void {
           listenError = null
           if (!isLoopbackHost(current.http.host)) {
             log.warn(
-              '[dsh-as-mcp-server] http.host %s is not a loopback address: the bearer token is the only '
-              + 'admission control on this endpoint. Keep it behind a gateway you trust.',
+              '[dsh-as-mcp-server] http.host %s is not a loopback address: this endpoint is externally reachable. '
+              + 'Use HTTPS and keep its authentication settings secure.',
               current.http.host,
             )
           }
@@ -370,6 +390,7 @@ export function apply(ctx: Context, config: unknown): void {
           unmountFromWebServer = mountOnWebServer({
             webServer,
             path: current.http.path,
+            additionalPaths: requestHandler.oauthPaths,
             handler: requestHandler.handle,
             log,
           })

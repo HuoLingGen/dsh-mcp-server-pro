@@ -17,6 +17,7 @@ import {
 import type { Config } from '../config.js'
 import type { DshLogger } from '../dsh/types.js'
 import { EndpointPushes } from './push.js'
+import type { OAuthServer } from './oauth.js'
 import { registerTools, type ToolDeps } from './tools.js'
 import { presentedToken, tokenMatches } from './token.js'
 import { SERVER_NAME, VERSION } from '../version.js'
@@ -125,6 +126,8 @@ export interface RequestHandlerOptions {
    * no watcher, so nothing is ever published).
    */
   readonly pushes?: EndpointPushes
+  /** Optional OAuth 2.1 server; absent means legacy bearer-token-only admission. */
+  readonly oauth?: OAuthServer
 }
 
 /** The guarded Node request handler plus the handler's own teardown. */
@@ -143,6 +146,10 @@ export type HumanApprovalElicitor = (input: {
 
 export interface RequestHandler {
   readonly handle: NodeMcpRequestHandler
+  /** OAuth routes that must be mounted beside the MCP endpoint. */
+  readonly oauthPaths: readonly string[]
+  /** Whether a pathname is reserved for OAuth and must never reach MCP. */
+  isOAuthPath(pathname: string): boolean
   /**
    * Ask a 2025-era client for an approval decision, when one is connected.
    *
@@ -183,13 +190,18 @@ export function declaresOversizedBody(headers: { 'content-length'?: string | num
 const BEARER_CHALLENGE = 'Bearer realm="dsh-as-mcp"'
 
 /** Reply with a minimal, non-reflective error body. */
-function deny(res: Parameters<NodeMcpRequestHandler>[1], status: number, body: string): void {
+function deny(
+  res: Parameters<NodeMcpRequestHandler>[1],
+  status: number,
+  body: string,
+  challenge = BEARER_CHALLENGE,
+): void {
   const payload = Buffer.from(body, 'utf8')
   res.writeHead(status, {
     'content-type': 'text/plain; charset=utf-8',
     'content-length': String(payload.byteLength),
     'cache-control': 'no-store',
-    ...(status === 401 ? { 'www-authenticate': BEARER_CHALLENGE } : {}),
+    ...(status === 401 ? { 'www-authenticate': challenge } : {}),
   })
   res.end(payload)
 }
@@ -773,10 +785,21 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
     })
   }
 
+  const oauth = options.oauth
   const guard: NodeMcpRequestHandler = async (req, res, parsedBody) => {
+    if (oauth !== undefined) {
+      try {
+        if (await oauth.handle(req as never, res as never)) return
+      } catch (error) {
+        log.warn('[dsh-as-mcp-server] OAuth request failed: %s', error instanceof Error ? error.message : String(error))
+        if (!(res as unknown as { headersSent?: boolean }).headersSent) deny(res, 500, 'OAuth request failed')
+        else res.end()
+        return
+      }
+    }
     const presented = presentedToken(req.headers.authorization, queryToken(req.url))
-    if (!tokenMatches(getToken(), presented)) {
-      deny(res, 401, 'unauthorized')
+    if (!tokenMatches(getToken(), presented) && !(oauth?.validateAccessToken(presented) ?? false)) {
+      deny(res, 401, 'unauthorized', oauth?.challenge() ?? BEARER_CHALLENGE)
       return
     }
 
@@ -847,6 +870,8 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
 
   return {
     handle: guard,
+    get oauthPaths() { return oauth?.paths ?? [] },
+    isOAuthPath: (pathname) => oauth?.isReservedPath(pathname) ?? false,
     elicitApproval: async (input) => await legacy.elicitApproval(input),
     close: async () => {
       // Stop the 2025-era sessions first: closing a transport ends its SSE
@@ -873,13 +898,14 @@ export async function startListener(input: {
   readonly config: Config
   readonly handler: NodeMcpRequestHandler
   readonly log: DshLogger
+  readonly acceptPath?: (pathname: string) => boolean
 }): Promise<EndpointHandle> {
-  const { config, handler, log } = input
+  const { config, handler, log, acceptPath } = input
   const { host, port, path } = config.http
 
   const server: Server = createServer((req, res) => {
-    const pathname = (req.url ?? '/').split('?')[0]
-    if (pathname !== path) {
+    const pathname = (req.url ?? '/').split('?')[0] ?? '/'
+    if (pathname !== path && !(acceptPath?.(pathname) ?? false)) {
       deny(res, 404, 'not found')
       return
     }
@@ -1031,15 +1057,17 @@ export function registerStatusRoute(input: {
 export function mountOnWebServer(input: {
   readonly webServer: WebServerLike
   readonly path: string
+  readonly additionalPaths?: readonly string[]
   readonly handler: NodeMcpRequestHandler
   readonly log: DshLogger
 }): () => void {
-  const { webServer, path, handler, log } = input
-  const dispose = webServer.register({
+  const { webServer, path, additionalPaths = [], handler, log } = input
+  const paths = [...new Set([path, ...additionalPaths])]
+  const disposers = paths.map((routePath) => webServer.register({
     kind: 'exact',
-    path,
+    path: routePath,
     handler: (req, res) => handler(req as never, res as never),
-  })
-  log.info(`[dsh-as-mcp-server] MCP endpoint also mounted on the DSH web server at ${path}`)
-  return dispose
+  }))
+  log.info(`[dsh-as-mcp-server] MCP endpoint also mounted on the DSH web server at ${paths.join(', ')}`)
+  return () => disposers.forEach((dispose) => dispose())
 }
