@@ -9,6 +9,7 @@ import { dialableEndpoint, endpointUrl } from '../src/client/snippet.js'
 import { normalizeConfig } from '../src/config.js'
 import { en, zh } from '../src/client/locales.js'
 import { clientSnippet, maskSecret, sourceLabel, stdioChannelSnippet, TOKEN_PLACEHOLDER } from '../src/client/snippet.js'
+import { groupAgentTools } from '../src/client/agent-tool-groups.js'
 
 const run = promisify(execFile)
 const ROOT = join(__dirname, '..')
@@ -77,6 +78,35 @@ describe('the build ships both halves', () => {
 })
 
 describe('tool-group bulk controls', () => {
+  it('renders independent full-open/full-close actions for each source group', async () => {
+    const section = await readFile(join(ROOT, 'src/client/section.tsx'), 'utf8')
+    expect(section).toContain('const allGroups = groupAgentTools(tools)')
+    expect(section).toContain("onGroupBulkMode(group.tools.map((tool) => tool.name), group.source, 'allow')")
+    expect(section).toContain("onGroupBulkMode(group.tools.map((tool) => tool.name), group.source, 'deny')")
+    expect(zh['group.pluginCatalog.enableGroup']).toBe('本组全开')
+    expect(zh['group.pluginCatalog.disableGroup']).toBe('本组全关')
+  })
+
+  it('groups by provider/directory/namespace/prefix without changing tool names', () => {
+    const groups = groupAgentTools([
+      { name: 'read', description: '', source: 'builtin', scopes: 1, groupBy: 'builtin', groupKey: 'builtin:builtin:builtin', groupLabel: '' },
+      { name: 'repo__status', description: '', source: 'builtin', scopes: 1, groupBy: 'prefix', groupKey: 'builtin:prefix:repo', groupLabel: 'repo' },
+      { name: 'local@vendor__search', description: '', source: 'plugin', scopes: 1, groupBy: 'provider', groupKey: 'plugin:provider:vendor', groupLabel: 'vendor' },
+      { name: 'mcp__uahub__PreviewAddressSpaceNodeSetImport', description: '', source: 'plugin', scopes: 1, groupBy: 'prefix', groupKey: 'plugin:prefix:mcp__uahub', groupLabel: 'mcp__uahub' },
+      { name: 'orphan', description: '', source: 'plugin', scopes: 1, groupBy: 'unassigned', groupKey: 'undefined', groupLabel: 'undefined' },
+      { name: 'mcp__uahub__GetConnectionStatus', description: '', source: 'plugin', scopes: 1 },
+      { name: 'mcp__uahub__LegacyStatusPayload', description: '', source: 'builtin', scopes: 1 },
+      { name: 'mcp__uahub__equipment__GetList', description: '', source: 'plugin', scopes: 1, groupBy: 'unassigned', groupKey: 'undefined', groupLabel: 'undefined' },
+    ])
+    expect(groups.find((group) => group.tools.some((tool) => tool.name === 'mcp__uahub__PreviewAddressSpaceNodeSetImport'))?.label).toBe('mcp__uahub')
+    expect(groups.find((group) => group.tools.some((tool) => tool.name === 'orphan'))?.label).toBe('未分组')
+    expect(groups.find((group) => group.tools.some((tool) => tool.name === 'orphan'))?.key).not.toBe('undefined')
+    expect(groups.find((group) => group.tools.some((tool) => tool.name === 'mcp__uahub__GetConnectionStatus'))?.label).toBe('mcp__uahub')
+    expect(groups.find((group) => group.tools.some((tool) => tool.name === 'mcp__uahub__equipment__GetList'))?.label).toBe('mcp__uahub__equipment')
+    expect(groups.find((group) => group.tools.some((tool) => tool.name === 'mcp__uahub__GetConnectionStatus'))?.groupBy).toBe('prefix')
+    expect(groups.find((group) => group.tools.some((tool) => tool.name === 'mcp__uahub__LegacyStatusPayload'))?.source).toBe('plugin')
+  })
+
   it('adds scoped select-all and select-none actions to the tool switch group', async () => {
     const section = await readFile(join(ROOT, 'src/client/section.tsx'), 'utf8')
     expect(section).toContain("const supportsBulkToggle = group.fields.length > 0 && group.fields.every((field) => field.kind === 'toggle')")

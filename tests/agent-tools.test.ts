@@ -476,15 +476,35 @@ describe('listAgentTools', () => {
 })
 
 describe('agent tool catalog', () => {
-  it('marks local@ registrations as plugin tools and other registry entries as built-ins', () => {
-    const tools = fakeTools({ visible: ['read', 'workflow', 'local@demo.echo'] })
+  it('groups tools by available provider, directory, namespace and double-underscore prefix metadata', () => {
+    const tools = fakeTools({ visible: [] })
+    tools.tools.schemas = () => [
+      { ...schema('local@vendor.echo'), provider: 'Demo Plugin' },
+      { ...schema('local@files__read'), directory: 'plugins/files' },
+      schema('local@sample/plugin-tool'),
+      { ...schema('calendar__list'), namespace: 'calendar' },
+      schema('git__status'),
+      schema('mcp__uahub__PreviewAddressSpaceNodeSetImport'),
+      schema('mcp__uahub__equipment__GetList'),
+      { ...schema('local@unmapped-tool'), directory: undefined, namespace: undefined, group: undefined },
+      schema('read'),
+    ]
     const catalog = driverWith({ tools: tools.tools }).listAgentToolCatalog()
     expect(catalog.agentsScanned).toBe(1)
-    expect(catalog.tools).toEqual([
-      { name: 'local@demo.echo', description: 'local@demo.echo tool', source: 'plugin', scopes: 1 },
-      { name: 'read', description: 'read tool', source: 'builtin', scopes: 1 },
-      { name: 'workflow', description: 'workflow tool', source: 'builtin', scopes: 1 },
-    ])
+    const byName = new Map(catalog.tools.map((tool) => [tool.name, tool]))
+    expect(byName.get('mcp__uahub__PreviewAddressSpaceNodeSetImport')).toMatchObject({
+      source: 'plugin', groupBy: 'prefix', groupKey: 'plugin:prefix:mcp__uahub', groupLabel: 'mcp__uahub',
+    })
+    expect(byName.get('mcp__uahub__equipment__GetList')).toMatchObject({
+      source: 'plugin', groupBy: 'prefix', groupKey: 'plugin:prefix:mcp__uahub__equipment', groupLabel: 'mcp__uahub__equipment',
+    })
+    expect(byName.get('local@unmapped-tool')).toMatchObject({
+      source: 'plugin', groupBy: 'unassigned', groupKey: 'plugin:unassigned:未分组', groupLabel: '未分组',
+    })
+    expect(byName.get('local@vendor.echo')).toMatchObject({ groupBy: 'provider', groupLabel: 'Demo Plugin' })
+    expect(byName.get('local@files__read')).toMatchObject({ groupBy: 'directory', groupLabel: 'files' })
+    expect(byName.get('calendar__list')).toMatchObject({ groupBy: 'namespace', groupLabel: 'calendar' })
+    expect(byName.get('read')).toMatchObject({ groupBy: 'builtin' })
   })
 })
 

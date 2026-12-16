@@ -176,7 +176,7 @@ oauth:
 
 The built-in authorization server implements MCP resource metadata (RFC 9728), authorization-server discovery (RFC 8414), dynamic client registration, authorization-code flow, PKCE S256 and resource-bound opaque bearer tokens. The browser consent page asks for the existing DSH endpoint token; it does not introduce another password. Client registrations are persisted under `$DSH_HOME/dsh-as-mcp/oauth-clients.json`; authorization codes and access tokens are held in memory. Access tokens expire after one hour, and restarting DSH requires clients to authorize again. No refresh-token flow, external identity provider, database, reverse proxy or tunnel is required.
 
-When OAuth is enabled, both OAuth-issued bearer tokens and the existing static DSH token continue to work. Turning OAuth off disables discovery and invalidates OAuth access tokens without changing the static-token behavior.
+The fixed API key uses the existing `auth.token` setting and is sent as `Authorization: Bearer <API key>`. When it is empty, the generated DSH token is persisted and used. When OAuth is enabled, OAuth-issued bearer tokens and the static API key are both accepted; turning OAuth off disables discovery and invalidates OAuth access tokens without changing API-key authentication.
 
 A client that cannot set a header may pass `?token=<token>` instead. Prefer the header: a
 credential in a URL is one your shell history, a reverse proxy's access log, or a browser's

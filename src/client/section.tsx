@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 
 import type { Config } from '../config.js'
 import { DEFAULT_AGENT_TOOLS } from '../defaults.js'
-import type { EndpointStatus } from '../status.js'
+import type { AgentToolCatalogEntry, AgentToolCatalogGroupBy, EndpointStatus } from '../status.js'
 import type { SettingsPathOp, SettingsScopeSnapshot } from './contract.js'
+import { groupAgentTools } from './agent-tool-groups.js'
 import { GROUPS, formatList, parseNumberDraft, parseList, pathKey, readPath, type FieldSpec, type GroupSpec } from './fields.js'
 import {
   CHANNEL_LAUNCH_COMMAND,
@@ -481,13 +482,25 @@ function StdioChannelConfig({ t, url, token }: { t(key: string): string; url: st
  * namespace the host registers — so what this panel shows is what the endpoint
  * will read on its next request, with no second copy to fall out of step.
  */
-/** Visual catalogue of built-in and plugin tools, with a three-state policy per name. */
+function agentToolGroupKindLabel(t: (key: string) => string, groupBy: AgentToolCatalogGroupBy): string {
+  switch (groupBy) {
+    case 'provider': return t('group.pluginCatalog.group.provider')
+    case 'directory': return t('group.pluginCatalog.group.directory')
+    case 'namespace': return t('group.pluginCatalog.group.namespace')
+    case 'prefix': return t('group.pluginCatalog.group.prefix')
+    case 'plugin': return t('group.pluginCatalog.group.plugin')
+    case 'builtin': return t('group.pluginCatalog.group.builtin')
+    case 'unassigned': return t('group.pluginCatalog.group.unassigned')
+  }
+}
+
+/** Visual catalogue of built-in and plugin tools, grouped by observed source metadata or name prefix. */
 function AgentToolCatalog({
   t, tools, agentsScanned, includePluginTools, blacklist, builtinAllow, builtinDeny,
-  pluginAllow, pluginDeny, disabled, onModeChange, onBulkMode,
+  pluginAllow, pluginDeny, disabled, onModeChange, onBulkMode, onGroupBulkMode,
 }: {
   t(key: string): string
-  tools: readonly { name: string; description: string; source: 'builtin' | 'plugin'; scopes: number }[]
+  tools: readonly AgentToolCatalogEntry[]
   agentsScanned: number
   includePluginTools: boolean
   blacklist: boolean
@@ -498,9 +511,13 @@ function AgentToolCatalog({
   disabled: boolean
   onModeChange(name: string, source: 'builtin' | 'plugin', mode: 'default' | 'allow' | 'deny'): void
   onBulkMode(mode: 'allow' | 'deny' | 'recommended'): void
+  onGroupBulkMode(names: readonly string[], source: 'builtin' | 'plugin', mode: 'allow' | 'deny'): void
 }) {
-  const visible = tools.filter((tool) => tool.source === 'builtin' || includePluginTools)
-  const builtinNames = new Set([...DEFAULT_AGENT_TOOLS.allow, ...tools.filter((tool) => tool.source === 'builtin').map((tool) => tool.name)])
+  // Normalize names and legacy status payloads before applying the plugin visibility filter.
+  const allGroups = groupAgentTools(tools)
+  const groups = allGroups.filter((group) => group.source === 'builtin' || includePluginTools)
+  const visible = groups.flatMap((group) => group.tools)
+  const builtinNames = new Set([...DEFAULT_AGENT_TOOLS.allow, ...allGroups.filter((group) => group.source === 'builtin').flatMap((group) => group.tools.map((tool) => tool.name))])
   const defaultAllowList = DEFAULT_AGENT_TOOLS.allow.length === builtinAllow.length
     && DEFAULT_AGENT_TOOLS.allow.every((name) => builtinAllow.includes(name))
   return (
@@ -517,43 +534,52 @@ function AgentToolCatalog({
           <span className="dshmcp_hint">{t('group.pluginCatalog.bulkHint')}</span>
         </div>
       )}
-      {visible.length > 0 && (
-        <div className="dshmcp_rows">
-          {visible.map((tool) => {
-            const plugin = tool.source === 'plugin'
-            const recommended = !plugin && DEFAULT_AGENT_TOOLS.allow.includes(tool.name)
-            const allowed = plugin ? pluginAllow : builtinAllow
-            const denied = plugin ? pluginDeny : builtinDeny
-            const defaultPolicy = !plugin && (blacklist || (defaultAllowList && DEFAULT_AGENT_TOOLS.allow.includes(tool.name))) ? 'allow' : 'deny'
-            const isBaselineAllowed = !plugin && !blacklist && defaultAllowList && DEFAULT_AGENT_TOOLS.allow.includes(tool.name)
-            const mode = denied.includes(tool.name)
-              ? 'deny'
-              : allowed.includes(tool.name) && (plugin || !isBaselineAllowed && defaultPolicy !== 'allow')
-                ? 'allow'
-                : 'default'
-            const defaultLabel = plugin
-              ? 'policy.agentTools.inherit'
-              : defaultPolicy === 'allow' ? 'policy.allow' : 'policy.deny'
-            return (
-              <label className="dshmcp_row" key={`${tool.source}:${tool.name}`}>
-                <span className="dshmcp_rowMain">
-                  <span className="dshmcp_label">{tool.name}{plugin && builtinNames.has(tool.name) ? ` ${t('group.pluginCatalog.suggestEnable')}` : ''}</span>
-                  <span className="dshmcp_hint">
-                    {t(plugin ? 'tool.source.plugin' : 'tool.source.builtin')}{recommended ? ' ⭐' : ''} · {tool.description} · {tool.scopes} {t('group.pluginCatalog.scopes')}
+      {groups.map((group) => (
+        <div className="dshmcp_group" key={group.key}>
+          <div className="dshmcp_control">
+            <strong className="dshmcp_label">
+              {agentToolGroupKindLabel(t, group.groupBy)}{group.label === '' ? '' : ' · ' + group.label} ({group.tools.length})
+            </strong>
+            <button className="dshmcp_btn" type="button" disabled={disabled} onClick={() => onGroupBulkMode(group.tools.map((tool) => tool.name), group.source, 'allow')}>{t('group.pluginCatalog.enableGroup')}</button>
+            <button className="dshmcp_btn" type="button" disabled={disabled} onClick={() => onGroupBulkMode(group.tools.map((tool) => tool.name), group.source, 'deny')}>{t('group.pluginCatalog.disableGroup')}</button>
+          </div>
+          <div className="dshmcp_rows">
+            {group.tools.map((tool) => {
+              const plugin = tool.source === 'plugin'
+              const recommended = !plugin && DEFAULT_AGENT_TOOLS.allow.includes(tool.name)
+              const allowed = plugin ? pluginAllow : builtinAllow
+              const denied = plugin ? pluginDeny : builtinDeny
+              const defaultPolicy = !plugin && (blacklist || (defaultAllowList && DEFAULT_AGENT_TOOLS.allow.includes(tool.name))) ? 'allow' : 'deny'
+              const isBaselineAllowed = !plugin && !blacklist && defaultAllowList && DEFAULT_AGENT_TOOLS.allow.includes(tool.name)
+              const mode = denied.includes(tool.name)
+                ? 'deny'
+                : allowed.includes(tool.name) && (plugin || !isBaselineAllowed && defaultPolicy !== 'allow')
+                  ? 'allow'
+                  : 'default'
+              const defaultLabel = plugin
+                ? 'policy.agentTools.inherit'
+                : defaultPolicy === 'allow' ? 'policy.allow' : 'policy.deny'
+              return (
+                <label className="dshmcp_row" key={tool.source + ':' + tool.name}>
+                  <span className="dshmcp_rowMain">
+                    <span className="dshmcp_label">{tool.name}{plugin && builtinNames.has(tool.name) ? ' ' + t('group.pluginCatalog.suggestEnable') : ''}</span>
+                    <span className="dshmcp_hint">
+                      {t(plugin ? 'tool.source.plugin' : 'tool.source.builtin')}{recommended ? ' ⭐' : ''} · {tool.description} · {tool.scopes} {t('group.pluginCatalog.scopes')}
+                    </span>
                   </span>
-                </span>
-                <span className="dshmcp_control">
-                  <select className="dshmcp_input" value={mode} disabled={disabled} onChange={(event) => onModeChange(tool.name, tool.source, event.target.value as 'default' | 'allow' | 'deny')}>
-                    <option value="default">{t('policy.default')} ({t(defaultLabel)})</option>
-                    <option value="allow">{t('policy.allow')}</option>
-                    <option value="deny">{t('policy.block')}</option>
-                  </select>
-                </span>
-              </label>
-            )
-          })}
+                  <span className="dshmcp_control">
+                    <select className="dshmcp_input" value={mode} disabled={disabled} onChange={(event) => onModeChange(tool.name, tool.source, event.target.value as 'default' | 'allow' | 'deny')}>
+                      <option value="default">{t('policy.default')} ({t(defaultLabel)})</option>
+                      <option value="allow">{t('policy.allow')}</option>
+                      <option value="deny">{t('policy.block')}</option>
+                    </select>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
         </div>
-      )}
+      ))}
     </section>
   )
 }
@@ -760,8 +786,9 @@ export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
               pluginDeny={Array.isArray(readPath(value, ['agentTools', 'pluginDeny'])) ? readPath(value, ['agentTools', 'pluginDeny']) as string[] : []}
               disabled={!writable}
               onBulkMode={(mode) => {
-                const visibleTools = (status?.agentToolCatalog?.tools ?? [])
-                  .filter((tool) => tool.source === 'builtin' || readPath(value, ['agentTools', 'includePluginTools']) === true)
+                const visibleTools = groupAgentTools(status?.agentToolCatalog?.tools ?? [])
+                  .filter((group) => group.source === 'builtin' || readPath(value, ['agentTools', 'includePluginTools']) === true)
+                  .flatMap((group) => group.tools)
                 const builtinNames = new Set(visibleTools.filter((tool) => tool.source === 'builtin').map((tool) => tool.name))
                 const pluginNames = new Set(visibleTools.filter((tool) => tool.source === 'plugin').map((tool) => tool.name))
                 const recommendedNames = new Set(visibleTools
@@ -795,6 +822,27 @@ export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
                   { op: 'set', path: ['agentTools', 'deny'], value: nextBuiltinDeny },
                   { op: 'set', path: ['agentTools', 'pluginAllow'], value: nextPluginAllow },
                   { op: 'set', path: ['agentTools', 'pluginDeny'], value: nextPluginDeny },
+                ], snapshot.revision).catch(() => setWriteError(true))
+              }}
+              onGroupBulkMode={(names, source, mode) => {
+                const plugin = source === 'plugin'
+                const allowPath = plugin ? ['agentTools', 'pluginAllow'] : ['agentTools', 'allow']
+                const denyPath = plugin ? ['agentTools', 'pluginDeny'] : ['agentTools', 'deny']
+                const currentAllow = readPath(value, allowPath)
+                const currentDeny = readPath(value, denyPath)
+                const allowed = Array.isArray(currentAllow) ? currentAllow as string[] : (plugin ? [] : [...DEFAULT_AGENT_TOOLS.allow])
+                const denied = Array.isArray(currentDeny) ? currentDeny as string[] : []
+                const targets = new Set(names)
+                const nextAllowed = mode === 'allow'
+                  ? [...new Set([...allowed, ...names])]
+                  : allowed.filter((name) => !targets.has(name))
+                const nextDenied = mode === 'deny'
+                  ? [...new Set([...denied, ...names])]
+                  : denied.filter((name) => !targets.has(name))
+                setWriteError(false)
+                void store.mutate([
+                  { op: 'set', path: allowPath, value: nextAllowed },
+                  { op: 'set', path: denyPath, value: nextDenied },
                 ], snapshot.revision).catch(() => setWriteError(true))
               }}
               onModeChange={(name, source, mode) => {

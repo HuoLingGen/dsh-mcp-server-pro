@@ -16,6 +16,65 @@
  */
 export const STATUS_ROUTE = '/api/dsh-as-mcp/status'
 
+export type AgentToolCatalogSource = 'builtin' | 'plugin'
+export type AgentToolCatalogGroupBy = 'provider' | 'directory' | 'namespace' | 'prefix' | 'plugin' | 'builtin' | 'unassigned'
+
+export interface AgentToolNameIdentity {
+  readonly source: AgentToolCatalogSource
+  readonly groupBy: AgentToolCatalogGroupBy
+  readonly groupKey: string
+  readonly groupLabel: string
+}
+
+/** Infer a stable fallback group from the original DSH tool name. */
+export function agentToolNameIdentity(name: string, sourceHint?: AgentToolCatalogSource): AgentToolNameIdentity {
+  const normalizedName = name.replace(/^local@/, '')
+  const localProviderBoundary = name.startsWith('local@') ? normalizedName.search(/[./]/) : -1
+  const localProvider = localProviderBoundary > 0 ? normalizedName.slice(0, localProviderBoundary) : undefined
+  const nameParts = normalizedName.split('__').map((part) => part.trim()).filter(Boolean)
+  const prefixParts = nameParts.length > 1 ? nameParts.slice(0, -1) : []
+  const isMcpTool = prefixParts[0]?.toLowerCase() === 'mcp'
+  const source: AgentToolCatalogSource = name.startsWith('local@') || isMcpTool
+    ? 'plugin'
+    : sourceHint ?? 'builtin'
+
+  let groupBy: AgentToolCatalogGroupBy
+  let groupValue: string
+  let groupLabel: string
+  if (localProvider !== undefined) {
+    groupBy = 'provider'
+    groupValue = localProvider
+    groupLabel = localProvider
+  } else if (prefixParts.length > 0) {
+    groupBy = 'prefix'
+    groupValue = prefixParts.join('__')
+    groupLabel = groupValue
+  } else if (source === 'plugin') {
+    groupBy = 'unassigned'
+    groupValue = '未分组'
+    groupLabel = '未分组'
+  } else {
+    groupBy = 'builtin'
+    groupValue = 'builtin'
+    groupLabel = ''
+  }
+  return { source, groupBy, groupKey: source + ':' + groupBy + ':' + groupValue, groupLabel }
+}
+
+/** One Agent tool as exposed in the settings catalogue. */
+export interface AgentToolCatalogEntry {
+  readonly name: string
+  readonly description: string
+  readonly source?: AgentToolCatalogSource
+  readonly scopes: number
+  /** Optional for compatibility with older status endpoints; the UI infers missing groups from name. */
+  readonly groupBy?: AgentToolCatalogGroupBy
+  /** Stable grouping identity; never used as the executable tool name. */
+  readonly groupKey?: string
+  /** Safe display label (directory paths are reduced to their final segment). */
+  readonly groupLabel?: string
+}
+
 /** What the settings panel and `dsh_info` report about the live endpoint. */
 export interface EndpointStatus {
   /** Whether the plugin-owned listener is currently accepting connections. */
@@ -54,7 +113,7 @@ export interface EndpointStatus {
   readonly enabledToolGroups: readonly string[]
   /** Union of tools registered in currently live Agent scopes, for the settings UI. */
   readonly agentToolCatalog?: {
-    readonly tools: readonly { readonly name: string; readonly description: string; readonly source: 'builtin' | 'plugin'; readonly scopes: number }[]
+    readonly tools: readonly AgentToolCatalogEntry[]
     readonly agentsScanned: number
   }
   /** Full host skill catalog for the settings blacklist editor; includes blocked skills. */

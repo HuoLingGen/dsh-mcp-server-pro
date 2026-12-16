@@ -206,7 +206,7 @@ oauth:
 
 内置授权服务器实现 MCP 资源元数据（RFC 9728）、授权服务器发现（RFC 8414）、动态客户端注册、授权码流程、PKCE S256，以及绑定 MCP resource 的不透明 Bearer Token。浏览器授权页使用现有 DSH 端点令牌验证管理员身份，不额外引入一套密码。客户端注册信息持久化到 `$DSH_HOME/dsh-as-mcp/oauth-clients.json`；授权码和访问令牌保存在内存中。访问令牌有效期为一小时，重启 DSH 后客户端需要重新授权。不包含刷新令牌、外部身份提供商、数据库、反向代理或隧道依赖。
 
-启用 OAuth 后，OAuth 签发的 Bearer Token 和原有静态 DSH Token 都可以继续使用。关闭 OAuth 会禁用发现端点并使 OAuth 访问令牌失效，不改变静态令牌认证行为。
+固定 API Key 使用现有 `auth.token` 配置；客户端通过 `Authorization: Bearer <API Key>` 发送。留空时使用 DSH 生成并持久化的令牌。启用 OAuth 后，OAuth 签发的 Bearer Token 和静态 API Key 可以同时使用；关闭 OAuth 会禁用发现端点并使 OAuth 访问令牌失效，不改变 API Key 认证行为。
 
 无法设置请求头的客户端可以改用 `?token=<token>`。但优先用请求头：写在 URL 里的凭证可能被
 你的 shell 历史、反向代理的访问日志、或浏览器历史留下。DSH 自己不记录查询串

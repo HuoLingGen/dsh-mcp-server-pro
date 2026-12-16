@@ -4,6 +4,7 @@ import { basename, isAbsolute, dirname, resolve as resolveAbsolute } from 'node:
 
 import type { Config } from '../config.js'
 import { optional } from '../config.js'
+import { agentToolNameIdentity, type AgentToolNameIdentity } from '../status.js'
 import { combineCosts, readSessionCost, type CostReport } from './cost.js'
 import { loadOwnedSessions, saveOwnedSessions } from './ownership.js'
 import {
@@ -5667,7 +5668,15 @@ export class DshDriver {
    * Actual calls are still checked against the requested session's own scope.
    */
   listAgentToolCatalog(): {
-    tools: { name: string; description: string; source: 'builtin' | 'plugin'; scopes: number }[]
+    tools: {
+      name: string
+      description: string
+      source: 'builtin' | 'plugin'
+      scopes: number
+      groupBy: 'provider' | 'directory' | 'namespace' | 'prefix' | 'plugin' | 'builtin' | 'unassigned'
+      groupKey: string
+      groupLabel: string
+    }[]
     agentsScanned: number
     /** Live Agents whose selected root registry was unavailable or invalid. */
     agentsUnavailable: number
@@ -5675,7 +5684,15 @@ export class DshDriver {
     const registry = this.toolRegistry()
     const agents = this.agentRegistry()?.list?.() ?? []
     if (registry === undefined) return { tools: [], agentsScanned: agents.length, agentsUnavailable: 0 }
-    const catalog = new Map<string, { name: string; description: string; source: 'builtin' | 'plugin'; scopes: number }>()
+    const catalog = new Map<string, {
+      name: string
+      description: string
+      source: 'builtin' | 'plugin'
+      scopes: number
+      groupBy: 'provider' | 'directory' | 'namespace' | 'prefix' | 'plugin' | 'builtin' | 'unassigned'
+      groupKey: string
+      groupLabel: string
+    }>()
     let agentsUnavailable = 0
     for (const agent of agents) {
       let visible: readonly DshToolSchema[]
@@ -5689,11 +5706,15 @@ export class DshDriver {
       for (const schema of visible) {
         const existing = catalog.get(schema.name)
         if (existing === undefined) {
+          const identity = agentToolCatalogIdentity(schema)
           catalog.set(schema.name, {
             name: schema.name,
             description: schema.description,
-            source: schema.name.startsWith('local@') ? 'plugin' : 'builtin',
+            source: identity.source,
             scopes: 1,
+            groupBy: identity.groupBy,
+            groupKey: identity.groupKey,
+            groupLabel: identity.groupLabel,
           })
         } else {
           existing.scopes += 1
@@ -7425,6 +7446,56 @@ function toolBatchResultOf(output: unknown): DshToolExecutionResult {
     throw new Error('the harness tool executor answered with an unrecognized result shape')
   }
   return result as DshToolExecutionResult
+}
+
+/** Read a string metadata field without trusting arbitrary registry objects. */
+function firstMetadataString(records: readonly (Record<string, unknown> | undefined)[], keys: readonly string[]): string | undefined {
+  for (const record of records) {
+    if (record === undefined) continue
+    for (const key of keys) {
+      const value = record[key]
+      if (typeof value === 'string' && value.trim() !== '') return value.trim().slice(0, 200)
+    }
+  }
+  return undefined
+}
+
+function metadataRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined
+}
+
+/**
+ * DSH's public tool schema currently guarantees only name/description/parameters.
+ * Some host/plugin registries may attach provider, directory or namespace metadata;
+ * use it when present, then fall back to the stable local@ marker and __ prefix.
+ * This is display grouping only: the original name remains the policy/call identity.
+ */
+function agentToolCatalogIdentity(schema: DshToolSchema): AgentToolNameIdentity {
+  const record = metadataRecord(schema) ?? {}
+  const metadata = metadataRecord(record.metadata) ?? metadataRecord(record.meta)
+  const origin = metadataRecord(record.source)
+  const records = [record, metadata, origin]
+  const provider = firstMetadataString(records, ['provider', 'pluginId', 'pluginName', 'plugin'])
+  const directory = firstMetadataString(records, ['directory', 'pluginDirectory', 'moduleDirectory'])
+  const namespace = firstMetadataString(records, ['namespace', 'group', 'category'])
+  const sourceHint = firstMetadataString(records, ['source', 'kind'])?.toLowerCase()
+  const hintedPlugin = provider !== undefined || sourceHint === 'plugin' || sourceHint === 'mcp'
+    || sourceHint === 'external' || sourceHint === 'local'
+  const fallback = agentToolNameIdentity(schema.name, hintedPlugin ? 'plugin' : undefined)
+
+  if (provider !== undefined) {
+    return { source: fallback.source, groupBy: 'provider', groupKey: fallback.source + ':provider:' + provider, groupLabel: provider }
+  }
+  if (directory !== undefined) {
+    const label = directory.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).at(-1) ?? directory
+    return { source: fallback.source, groupBy: 'directory', groupKey: fallback.source + ':directory:' + directory, groupLabel: label }
+  }
+  if (namespace !== undefined) {
+    return { source: fallback.source, groupBy: 'namespace', groupKey: fallback.source + ':namespace:' + namespace, groupLabel: namespace }
+  }
+  return fallback
 }
 
 /**
