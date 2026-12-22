@@ -6,6 +6,10 @@ plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.63.1
+
+- **Move the MCP management entry into the main chat sidebar.** Adds a `sidebar.panellist` item and its matching `main` panel, replacing the dedicated settings-page entry. The main panel and Plugins-page configuration cell share the same store and configuration surface.
+
 ## 0.63.0
 
 - **Optional OAuth 2.1 authorization server.** Adds MCP resource metadata, authorization-server discovery, dynamic client registration, authorization-code flow with PKCE S256, explicit operator consent using the existing DSH token, resource-bound opaque bearer tokens and persisted client registrations. The feature is off by default; legacy bearer tokens remain accepted when enabled. No gateway, tunnel, database or external identity-provider dependency is added.
