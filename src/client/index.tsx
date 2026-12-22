@@ -1,8 +1,8 @@
 /**
  * The browser half.
  *
- * Contributes one entry to the settings panel and one cell to this bundle's own
- * page on the Plugins page. It holds no state of its own: both surfaces render
+ * Contributes one entry to the main chat sidebar and one cell to this bundle's
+ * own page on the Plugins page. It holds no state of its own: both surfaces render
  * from the same shared configuration form the Host entry reads, so what either
  * shows is what the endpoint will use on its next request — and a write from one
  * is visible in the other.
@@ -23,8 +23,7 @@ import './styles.js'
  * These are *services*, not packages — a separate list from any
  * `dsh.client.inject` of package names. `configForms` is the settings domain's
  * service and is the only thing that can build this page's data layer, so
- * waiting for it is correct rather than costly: a composition without the
- * settings domain has no `settings.section` slot to fill either.
+ * waiting for it is correct rather than costly.
  */
 export const inject = ['slots', 'locale', 'configForms']
 
@@ -94,17 +93,27 @@ function buildStore(ctx: ClientContext): SectionStore {
   }
 }
 
-/**
- * The Plugins page's cell for this bundle.
- *
- * The page renders a bundle's configuration inside a bare `section.detailSection`
- * with no title of its own (`ui-plugin-manager/src/client/PluginManagerPage.tsx`),
- * so the cell asks the panel for a heading; the `settings.section` entry keeps
- * relying on the settings shell's nav and passes none. Everything else is the same
- * component, store and snapshot the settings page renders.
- */
+/** The full page opened from the main chat sidebar. */
+function McpMainPage(props: SectionProps) {
+  return <McpSection {...props} heading />
+}
+
+/** The Plugins page's configuration cell also needs its own heading. */
 function PluginsPageCell(props: SectionProps) {
   return <McpSection {...props} heading />
+}
+
+/** Small MCP/network glyph used by the host's sidebar panel list. */
+function McpPanelIcon({ size }: { size?: number }) {
+  const edge = typeof size === 'number' && size > 0 ? size : 16
+  return (
+    <svg width={edge} height={edge} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="5" r="2.5" />
+      <circle cx="5" cy="18" r="2.5" />
+      <circle cx="19" cy="18" r="2.5" />
+      <path d="M10.7 7.1 6.3 15.8M13.3 7.1l4.4 8.7M7.5 18h9" />
+    </svg>
+  )
 }
 
 /**
@@ -129,27 +138,35 @@ export function apply(ctx: ClientContext): void {
 
   const store = buildStore(ctx)
 
-  // `whileServed` gates the page on the Host actually serving this entry's form,
-  // so a deployment whose settings service does not project it shows no trace of
-  // the page — and a namespace that stops being served withdraws it. `slots.inject`
-  // inside it follows a late-declared or re-declared slot rather than missing it:
-  // the settings shell declares that hole, and this bundle must not assume it is
-  // already there.
+  // The main chat sidebar has a dedicated panel-list slot. Its id must match the
+  // key registered in `main`, otherwise the sidebar opens a missing panel.
   ctx.effect(
-    () => ctx.configForms.whileServed([SETTINGS_ENTRY], () => ctx.slots.inject('settings.section', () => (
-      ctx.slots.register(
+    () => ctx.configForms.whileServed([SETTINGS_ENTRY], () => {
+      const offSidebar = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
         {
-          name: 'settings.section',
-          id: 'mcp',
-          order: 40,
+          name: 'sidebar.panellist',
+          id: 'dsh-mcp-server-pro',
+          order: 2,
           label: () => ctx.locale.bind(NS)('nav'),
+          locale: NS,
+        },
+        McpPanelIcon,
+      ))
+      const offMain = ctx.slots.inject('main', () => ctx.slots.register(
+        {
+          name: 'main',
+          key: 'dsh-mcp-server-pro',
           locale: NS,
           inject: () => ({ store, tokenFile: FALLBACK_TOKEN_FILE }),
         },
-        McpSection,
-      )
-    ))),
-    'dsh-mcp-server-pro: settings section',
+        McpMainPage,
+      ))
+      return () => {
+        offSidebar()
+        offMain()
+      }
+    }),
+    'dsh-mcp-server-pro: main chat sidebar panel',
   )
 
   // The same panel, on this bundle's page in the Plugins list, so changing a

@@ -144,6 +144,19 @@ describe('the client half is declared', () => {
   })
 })
 
+describe('the main chat sidebar hosts the MCP panel', () => {
+  it('registers a sidebar row and a matching main panel, without a settings-page entry', async () => {
+    const source = await readFile(join(ROOT, 'src/client/index.tsx'), 'utf8')
+    expect(source).toContain("ctx.slots.inject('sidebar.panellist'")
+    expect(source).toContain("name: 'sidebar.panellist'")
+    expect(source).toContain("id: 'dsh-mcp-server-pro'")
+    expect(source).toContain("ctx.slots.inject('main'")
+    expect(source).toContain("key: 'dsh-mcp-server-pro'")
+    expect(source).not.toContain("name: 'settings.section'")
+    expect(bundle).toContain('sidebar.panellist')
+  })
+})
+
 describe('the Plugins page renders the same configuration panel', () => {
   it('registers into the bundle-configuration seat under this package name', async () => {
     // The page dispatches `plugins.bundle.config` with `entryKey = pkg.name`
@@ -152,7 +165,9 @@ describe('the Plugins page renders the same configuration panel', () => {
     // the bundle page simply shows no configuration section, with nothing logged.
     const source = await readFile(join(ROOT, 'src/client/index.tsx'), 'utf8')
     const entry = /const SETTINGS_ENTRY = '([^']+)'/.exec(source)?.[1]
-    expect(entry).toBe(manifest.name)
+    // The Host Loader entry id is the bare name declared by cordis.patch.yml;
+    // the npm package name is scoped and is used only by the bundle loader.
+    expect(entry).toBe('dsh-mcp-server-pro')
     expect(source).toContain("const BUNDLE_CONFIG_SLOT = 'plugins.bundle.config'")
     expect(source).toContain('key: SETTINGS_ENTRY')
     expect(bundle).toContain('"plugins.bundle.config"')
