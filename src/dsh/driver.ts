@@ -1259,7 +1259,7 @@ export class DshDriver {
     this.ownedSessions.add(sessionId)
     if (!saveOwnedSessions([...this.ownedSessions])) {
       this.log.debug(
-        '[dsh-as-mcp-server] could not persist the owned-session record; ownership of %s lasts until this process restarts',
+        '[dsh-mcp-server-pro] could not persist the owned-session record; ownership of %s lasts until this process restarts',
         sessionId,
       )
     }
@@ -1897,7 +1897,7 @@ export class DshDriver {
       return { approvalPolicy: 'never' }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      this.log.warn('[dsh-as-mcp-server] could not apply the approval policy to session %s: %s', sessionId, reason)
+      this.log.warn('[dsh-mcp-server-pro] could not apply the approval policy to session %s: %s', sessionId, reason)
       return { approvalPolicyError: `approval.policy is "allow" but switching it failed: ${reason}` }
     }
   }
@@ -3360,7 +3360,7 @@ export class DshDriver {
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         worktreeError = `the session was created, but its worktree was not: ${reason}`
-        this.log.warn('[dsh-as-mcp-server] session %s was created without its requested worktree: %s', created.sessionId, reason)
+        this.log.warn('[dsh-mcp-server-pro] session %s was created without its requested worktree: %s', created.sessionId, reason)
       }
     }
 
@@ -3383,7 +3383,7 @@ export class DshDriver {
         const reason = error instanceof Error ? error.message : String(error)
         modelSelectionError = this.modelFailureMessage(provider, model, reason)
         this.log.warn(
-          '[dsh-as-mcp-server] session %s was created but the requested model %s/%s could not be selected: %s',
+          '[dsh-mcp-server-pro] session %s was created but the requested model %s/%s could not be selected: %s',
           created.sessionId,
           provider,
           model,
@@ -3399,7 +3399,7 @@ export class DshDriver {
         'without its counterpart, so no route was selected',
         'pass provider and model together to session_create, or set both in the session settings',
       ].join('; ')
-      this.log.warn('[dsh-as-mcp-server] %s', modelSelectionError)
+      this.log.warn('[dsh-mcp-server-pro] %s', modelSelectionError)
     }
 
     const approval = await this.applyApprovalPolicy(created.sessionId)
@@ -3704,7 +3704,7 @@ export class DshDriver {
         if (typeof title === 'string' && title !== '') titles.set(sessionId, title)
       } catch (error) {
         this.log.debug(
-          '[dsh-as-mcp-server] could not read the title of session %s: %s',
+          '[dsh-mcp-server-pro] could not read the title of session %s: %s',
           sessionId,
           error instanceof Error ? error.message : String(error),
         )
@@ -3908,7 +3908,7 @@ export class DshDriver {
         return value?.values
       } catch (error) {
         this.log.debug(
-          '[dsh-as-mcp-server] could not read the projections of session %s: %s',
+          '[dsh-mcp-server-pro] could not read the projections of session %s: %s',
           sessionId,
           error instanceof Error ? error.message : String(error),
         )
@@ -3922,7 +3922,7 @@ export class DshDriver {
       observation = await read.call(query, sessionId, { projectionMode: 'all' })
     } catch (error) {
       this.log.debug(
-        '[dsh-as-mcp-server] could not observe session %s for its projections: %s',
+        '[dsh-mcp-server-pro] could not observe session %s for its projections: %s',
         sessionId,
         error instanceof Error ? error.message : String(error),
       )
@@ -4056,7 +4056,7 @@ export class DshDriver {
           )
         }
         this.log.debug(
-          '[dsh-as-mcp-server] reusing the already-admitted prompt %s on session %s',
+          '[dsh-mcp-server-pro] reusing the already-admitted prompt %s on session %s',
           requestId,
           request.sessionId,
         )
@@ -4152,7 +4152,7 @@ export class DshDriver {
           // The wait outlives the log only if it is not told: report the condition
           // instead of surfacing a bare ENOENT after the caller's timeout.
           const reason = error instanceof Error ? error.message : String(error)
-          this.log.warn('[dsh-as-mcp-server] session %s became unreadable while waiting: %s', request.sessionId, reason)
+          this.log.warn('[dsh-mcp-server-pro] session %s became unreadable while waiting: %s', request.sessionId, reason)
           return await this.settledReply(
             request.sessionId,
             emptyTurnSummary(),
@@ -4284,7 +4284,7 @@ export class DshDriver {
     const controller = new AbortController()
     this.settlementWatches.set(requestId, controller)
     this.log.debug(
-      '[dsh-as-mcp-server] watching session %s turn %s for a settlement push',
+      '[dsh-mcp-server-pro] watching session %s turn %s for a settlement push',
       request.sessionId,
       requestId,
     )
@@ -4308,7 +4308,7 @@ export class DshDriver {
     }).catch((error: unknown) => {
       // A lost notification is not a failed turn: the client can still poll.
       this.log.warn(
-        '[dsh-as-mcp-server] settlement watch for session %s failed: %s',
+        '[dsh-mcp-server-pro] settlement watch for session %s failed: %s',
         request.sessionId,
         error instanceof Error ? error.message : String(error),
       )
@@ -4413,7 +4413,7 @@ export class DshDriver {
       const reason = error instanceof Error ? error.message : String(error)
       // Logged at warn, not debug: a caller is about to be told "no usage", and
       // the operator should be able to see why without a repro.
-      this.log.warn('[dsh-as-mcp-server] could not read usage for session %s: %s', sessionId, reason)
+      this.log.warn('[dsh-mcp-server-pro] could not read usage for session %s: %s', sessionId, reason)
       return { ok: false, reason }
     }
   }
@@ -4734,7 +4734,7 @@ export class DshDriver {
       cwd = cut.cwd
     } catch (error) {
       this.log.debug(
-        '[dsh-as-mcp-server] could not read the fork cut of %s: %s',
+        '[dsh-mcp-server-pro] could not read the fork cut of %s: %s',
         child.sessionId,
         error instanceof Error ? error.message : String(error),
       )
@@ -5107,7 +5107,7 @@ export class DshDriver {
         // real errors rather than only the last one's context-free message.
         failures.push(error)
         this.log.debug(
-          '[dsh-as-mcp-server] could not observe session %s for usage, falling back to its log: %s',
+          '[dsh-mcp-server-pro] could not observe session %s for usage, falling back to its log: %s',
           sessionId,
           error instanceof Error ? error.message : String(error),
         )
@@ -5914,7 +5914,7 @@ export class DshDriver {
       signal: AbortSignal
     },
   ): Promise<DshToolExecutionResult> {
-    const callId = `dsh-as-mcp-${randomUUID()}`
+    const callId = `dsh-mcp-server-pro-${randomUUID()}`
     if (typeof registry.resolve !== 'function'
       && typeof registry.getAll !== 'function'
       && typeof registry.definitions !== 'function') {
@@ -6421,7 +6421,7 @@ export class DshDriver {
         // directory itself, so the caller sees that something is there and that
         // its contents could not be read.
         this.log.debug(
-          '[dsh-as-mcp-server] could not list %s while walking recursively: %s',
+          '[dsh-mcp-server-pro] could not list %s while walking recursively: %s',
           current.prefix === '' ? root : current.prefix,
           error instanceof Error ? error.message : String(error),
         )
@@ -6577,14 +6577,14 @@ export class DshDriver {
     if (request.timeoutMs !== undefined) {
       job.timer = setTimeout(() => {
         this.log.warn(
-          '[dsh-as-mcp-server] background job %s exceeded its %d ms watchdog; killing it',
+          '[dsh-mcp-server-pro] background job %s exceeded its %d ms watchdog; killing it',
           jobId,
           request.timeoutMs,
         )
         try {
           handle.kill()
         } catch (error) {
-          this.log.warn('[dsh-as-mcp-server] could not kill background job %s: %s', jobId, error)
+          this.log.warn('[dsh-mcp-server-pro] could not kill background job %s: %s', jobId, error)
         }
       }, request.timeoutMs)
       // A watchdog must not keep the host process alive on its own.
@@ -6688,7 +6688,7 @@ export class DshDriver {
     try {
       killed = job.handle.kill()
     } catch (error) {
-      this.log.warn('[dsh-as-mcp-server] could not kill background job %s: %s', job.jobId, error)
+      this.log.warn('[dsh-mcp-server-pro] could not kill background job %s: %s', job.jobId, error)
     }
     const waitMs = Math.max(0, request.waitMs ?? 2_000)
     if (job.handle.done !== undefined && job.handle.status === 'running') {
@@ -6711,7 +6711,7 @@ export class DshDriver {
       read = job.handle.readOutput()
     } catch (error) {
       this.log.debug(
-        '[dsh-as-mcp-server] could not read output of background job %s: %s',
+        '[dsh-mcp-server-pro] could not read output of background job %s: %s',
         job.jobId,
         error instanceof Error ? error.message : String(error),
       )
@@ -7102,13 +7102,13 @@ function hasOpenTurn(events: readonly DshSessionEvent[]): boolean {
  * of being smuggled into the session log.
  */
 function idempotencyRequestId(key: string | undefined): string {
-  if (key === undefined) return `dsh-as-mcp-${randomUUID()}`
+  if (key === undefined) return `dsh-mcp-server-pro-${randomUUID()}`
   if (!/^[A-Za-z0-9._:-]{1,200}$/.test(key)) {
     throw new Error(
       'idempotencyKey may contain only letters, digits, dot, underscore, colon and hyphen (1-200 characters)',
     )
   }
-  return `dsh-as-mcp-idem-${key}`
+  return `dsh-mcp-server-pro-idem-${key}`
 }
 
 /** Find our own previously admitted user message in a session log. */

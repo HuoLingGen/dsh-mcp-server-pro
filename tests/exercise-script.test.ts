@@ -16,12 +16,12 @@ async function runExercise(args: string[], env: Record<string, string> = {}): Pr
   stderr: string
 }> {
   const child = spawn(process.execPath, [exercisePath, ...args], {
-    // No ambient DSH_AS_MCP_TOKEN here, unlike smoke's helper: each test below
+    // No ambient DSH_MCP_SERVER_PRO_TOKEN here, unlike smoke's helper: each test below
     // is specifically about which of --token/env/file wins, so the baseline
     // must start with no token available anywhere. DSH_HOME points somewhere
     // that cannot exist rather than '' — an empty value falls back to the
     // real home directory, which could pick up this machine's actual token.
-    env: { ...process.env, DSH_HOME: '/nonexistent-dsh-home-for-exercise-test', DSH_AS_MCP_TOKEN: '', ...env },
+    env: { ...process.env, DSH_HOME: '/nonexistent-dsh-home-for-exercise-test', DSH_MCP_SERVER_PRO_TOKEN: '', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let stdout = ''
@@ -64,9 +64,9 @@ describe('scripts/exercise.mjs', { timeout: 30_000, retry: 1 }, () => {
   }
 
   it('describes itself and the LLM cost on --help without touching the network', async () => {
-    const { code, stdout, stderr } = await runExercise(['--help'], { DSH_AS_MCP_URL: 'http://127.0.0.1:1/mcp' })
+    const { code, stdout, stderr } = await runExercise(['--help'], { DSH_MCP_SERVER_PRO_URL: 'http://127.0.0.1:1/mcp' })
     expect(code).toBe(0)
-    expect(stdout).toContain('Full acceptance run against a live dsh-as-mcp-server endpoint')
+    expect(stdout).toContain('Full acceptance run against a live dsh-mcp-server-pro endpoint')
     expect(stdout.toLowerCase()).toContain('real llm calls')
     expect(stdout.toLowerCase()).toContain('costs real money')
     // --help must exit before the endpoint is even resolved, let alone printed.
@@ -97,39 +97,39 @@ describe('scripts/exercise.mjs', { timeout: 30_000, retry: 1 }, () => {
     }
   })
 
-  it('prefers --url over DSH_AS_MCP_URL when both are given', async () => {
+  it('prefers --url over DSH_MCP_SERVER_PRO_URL when both are given', async () => {
     // The env value is a reserved, never-bound port: if the script picked it
     // instead of the flag, this would print the wrong source.
     const { stderr } = await runExercise(
       ['--url', url, '--token', TOKEN, '--dir', freshScratchDir('arg-over-env')],
-      { DSH_AS_MCP_URL: 'http://127.0.0.1:2/mcp' },
+      { DSH_MCP_SERVER_PRO_URL: 'http://127.0.0.1:2/mcp' },
     )
     expect(stderr).toContain(`endpoint: ${url} (arg)\n`)
   })
 
-  it('falls back to DSH_AS_MCP_URL when --url is not given', async () => {
+  it('falls back to DSH_MCP_SERVER_PRO_URL when --url is not given', async () => {
     // A reserved port: this only proves the env var was read, not that the
     // request succeeded (nothing is listening there).
-    const { stderr } = await runExercise([], { DSH_AS_MCP_URL: 'http://127.0.0.1:1/mcp' })
+    const { stderr } = await runExercise([], { DSH_MCP_SERVER_PRO_URL: 'http://127.0.0.1:1/mcp' })
     expect(stderr).toContain('endpoint: http://127.0.0.1:1/mcp (env)\n')
   })
 
-  it('authenticates with DSH_AS_MCP_TOKEN when --token is not given', async () => {
+  it('authenticates with DSH_MCP_SERVER_PRO_TOKEN when --token is not given', async () => {
     // This is the regression case: before the fix, exercise.mjs only ever read
     // --token or the token file, so a token supplied purely via the env var
     // was silently dropped and every request went out unauthenticated.
     const { stdout } = await runExercise(
       ['--url', url, '--dir', freshScratchDir('token-from-env')],
-      { DSH_AS_MCP_TOKEN: TOKEN },
+      { DSH_MCP_SERVER_PRO_TOKEN: TOKEN },
     )
     expect(stdout).not.toContain('no bearer token found')
     expect(stdout).toContain('✓ initialize')
   })
 
-  it('prefers --token over DSH_AS_MCP_TOKEN when both are given', async () => {
+  it('prefers --token over DSH_MCP_SERVER_PRO_TOKEN when both are given', async () => {
     const { stdout } = await runExercise(
       ['--url', url, '--token', TOKEN, '--dir', freshScratchDir('token-arg-over-env')],
-      { DSH_AS_MCP_TOKEN: 'wrong-token' },
+      { DSH_MCP_SERVER_PRO_TOKEN: 'wrong-token' },
     )
     expect(stdout).toContain('✓ initialize')
   })

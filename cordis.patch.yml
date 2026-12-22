@@ -1,6 +1,6 @@
-# dsh-as-mcp-server — bundle patch layer.
+# dsh-mcp-server-pro — bundle patch layer.
 #
-# Adding `dsh-as-mcp-server` to a profile's `dsh.profile.bundles` applies this layer
+# Adding `dsh-mcp-server-pro` to a profile's `dsh.profile.bundles` applies this layer
 # automatically; nothing here has to be hand-written by the user.
 #
 # `name` is the BARE package name on purpose: pnpm resolves it from the profile
@@ -17,10 +17,10 @@
 # editor refuses to write a configuration whose id composes twice (it compares
 # the edit against the *first* composed row, while the Loader applies the last),
 # and the only symptom is a panel that reports every write as failed. Listing
-# `dsh-as-mcp-server` in `dsh.profile.bundles` is the whole install.
+# `dsh-mcp-server-pro` in `dsh.profile.bundles` is the whole install.
 - insert:
-    - id: dsh-as-mcp-server
-      name: dsh-as-mcp-server
+    - id: dsh-mcp-server-pro
+      name: dsh-mcp-server-pro
       config:
         http:
           # Serve the Streamable HTTP endpoint from a listener this plugin owns.

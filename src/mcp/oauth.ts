@@ -576,7 +576,7 @@ export function createOAuthServer(input: {
     },
     challenge: () => {
       const current = syncState()
-      if (!current.enabled) return 'Bearer realm="dsh-as-mcp"'
+      if (!current.enabled) return 'Bearer realm="dsh-mcp-server-pro"'
       return `Bearer resource_metadata="${current.issuer}/.well-known/oauth-protected-resource${input.getConfig().http.path}"`
     },
     get paths() {

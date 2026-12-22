@@ -20,7 +20,7 @@
  * a subscription is open. The driver owns access rules and the durable log; this
  * module never touches a harness service directly.
  *
- * @module dsh-as-mcp/mcp/feeds
+ * @module dsh-mcp-server-pro/mcp/feeds
  */
 
 import type { Config } from '../config.js'
@@ -345,7 +345,7 @@ export class EventFeeds {
     this.started = true
     const bus = eventsOf(this.ctx)
     if (typeof bus.on !== 'function') {
-      this.log.debug('[dsh-as-mcp-server] no event bus on this context; push feeds stay passive')
+      this.log.debug('[dsh-mcp-server-pro] no event bus on this context; push feeds stay passive')
       return () => {}
     }
     const on = (name: string, listener: (...args: unknown[]) => void): void => {
@@ -354,7 +354,7 @@ export class EventFeeds {
         if (typeof off === 'function') this.offEvents.push(off)
       } catch (error) {
         this.log.debug(
-          '[dsh-as-mcp-server] could not subscribe to %s for push feeds: %s',
+          '[dsh-mcp-server-pro] could not subscribe to %s for push feeds: %s',
           name,
           error instanceof Error ? error.message : String(error),
         )
@@ -576,7 +576,7 @@ export class EventFeeds {
       jobs = this.driver.listShellJobs()
     } catch (error) {
       this.log.debug(
-        '[dsh-as-mcp-server] could not list shell jobs for the push feed: %s',
+        '[dsh-mcp-server-pro] could not list shell jobs for the push feed: %s',
         error instanceof Error ? error.message : String(error),
       )
       return
@@ -594,7 +594,7 @@ export class EventFeeds {
         peek = this.driver.peekShellJob(summary.jobId)
       } catch (error) {
         this.log.debug(
-          '[dsh-as-mcp-server] could not peek shell job %s for the push feed: %s',
+          '[dsh-mcp-server-pro] could not peek shell job %s for the push feed: %s',
           summary.jobId,
           error instanceof Error ? error.message : String(error),
         )

@@ -17,7 +17,7 @@
  *   disagrees, `projectionTotals` carries the harness figure so the disagreement
  *   is visible instead of silently resolved.
  *
- * @module dsh-as-mcp/dsh/report
+ * @module dsh-mcp-server-pro/dsh/report
  */
 
 import type { DshSessionEvent } from './types.js'

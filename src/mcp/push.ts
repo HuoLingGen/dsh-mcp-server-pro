@@ -25,7 +25,7 @@
  *   Streamable HTTP GET stream, and the same publish call reaches it through
  *   {@link EndpointPushes.attachLegacy}.
  *
- * @module dsh-as-mcp/mcp/push
+ * @module dsh-mcp-server-pro/mcp/push
  */
 
 import { InMemoryServerEventBus, type ServerNotifier } from '@modelcontextprotocol/server'

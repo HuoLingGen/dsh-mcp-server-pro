@@ -41,8 +41,8 @@ describe('cordis.patch.yml', () => {
     expect(rows).toHaveLength(1)
     // `name` must be the bare package name: pnpm resolves it from the profile
     // directory, and a subpath would have to exist as a real file there.
-    expect(rows[0]?.name).toBe('dsh-as-mcp-server')
-    expect(rows[0]?.id).toBe('dsh-as-mcp-server')
+    expect(rows[0]?.name).toBe('dsh-mcp-server-pro')
+    expect(rows[0]?.id).toBe('dsh-mcp-server-pro')
   })
 
   it('parses against the plugin schema, through Cordis', async () => {
@@ -167,7 +167,7 @@ describe('config loading through Cordis', () => {
     // The shipped patch file spells out every key, so an unknown key means the
     // user's override is not being applied — the one failure worth failing on.
     // Schemastery preserves unknown keys, so the normalizer still sees them.
-    expect(() => load({ http: { prot: 9000 } })).toThrow(/http\.prot is not a dsh-as-mcp-server option/)
+    expect(() => load({ http: { prot: 9000 } })).toThrow(/http\.prot is not a dsh-mcp-server-pro option/)
   })
 
   it('rejects a non-object config', () => {

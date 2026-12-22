@@ -8,7 +8,7 @@
  * configuration — it is a note telling the user to go and find the token file
  * themselves, which is exactly the trip this panel exists to remove.
  *
- * @module dsh-as-mcp/client/snippet
+ * @module dsh-mcp-server-pro/client/snippet
  */
 
 /** What the snippet carries when the host has not reported the token. */
@@ -35,7 +35,7 @@ export function clientSnippet(url: string, token: string): string {
   )
 }
 
-/** The endpoint the stdio bridge dials when `DSH_AS_MCP_URL` is unset. */
+/** The endpoint the stdio bridge dials when `DSH_MCP_SERVER_PRO_URL` is unset. */
 export const BRIDGE_DEFAULT_URL = 'http://127.0.0.1:8790/mcp'
 
 /** The command that starts Claude Code with the bridge registered as a development channel. */
@@ -72,9 +72,9 @@ export function stdioChannelSnippet(input: {
 }): string {
   const env: Record<string, string> = {}
   if (input.url !== BRIDGE_DEFAULT_URL) {
-    env.DSH_AS_MCP_URL = input.url
+    env.DSH_MCP_SERVER_PRO_URL = input.url
     if (!isLoopbackUrl(input.url)) {
-      env.DSH_AS_MCP_TOKEN = input.token !== undefined && input.token !== '' ? input.token : TOKEN_PLACEHOLDER
+      env.DSH_MCP_SERVER_PRO_TOKEN = input.token !== undefined && input.token !== '' ? input.token : TOKEN_PLACEHOLDER
     }
   }
   const version = input.version !== undefined && input.version !== '' ? input.version : 'latest'
@@ -84,7 +84,7 @@ export function stdioChannelSnippet(input: {
         dsh: {
           type: 'stdio',
           command: 'npx',
-          args: ['-y', `dsh-as-mcp-server@${version}`, '--channel'],
+          args: ['-y', `dsh-mcp-server-pro@${version}`, '--channel'],
           ...(Object.keys(env).length > 0 ? { env } : {}),
         },
       },

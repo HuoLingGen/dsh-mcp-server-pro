@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Full acceptance run against a live dsh-as-mcp-server endpoint.
+ * Full acceptance run against a live dsh-mcp-server-pro endpoint.
  *
  * `smoke.mjs` answers "does this speak MCP". This answers the harder question:
  * can an outside agent actually drive a DSH instance through it — create a
@@ -22,13 +22,13 @@
  *
  * Configuration, same priority as smoke.mjs — flag, then environment, then
  * default:
- *   DSH_AS_MCP_URL    endpoint URL, default http://127.0.0.1:8790/mcp
- *   DSH_AS_MCP_TOKEN  bearer token; otherwise read from
+ *   DSH_MCP_SERVER_PRO_URL    endpoint URL, default http://127.0.0.1:8790/mcp
+ *   DSH_MCP_SERVER_PRO_TOKEN  bearer token; otherwise read from
  *                     <DSH_HOME>/dsh-as-mcp/token
  *
  * Exits non-zero on the first failed expectation, after reporting every step.
  *
- * @module dsh-as-mcp/scripts/exercise
+ * @module dsh-mcp-server-pro/scripts/exercise
  */
 
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
@@ -41,13 +41,13 @@ const argv = process.argv.slice(2)
 
 if (argv.includes('--help') || argv.includes('-h')) {
   process.stdout.write(
-    'Full acceptance run against a live dsh-as-mcp-server endpoint.\n\n'
+    'Full acceptance run against a live dsh-mcp-server-pro endpoint.\n\n'
     + 'WARNING: this creates a real session and makes real LLM calls through the\n'
     + 'DSH agent — it costs real money and leaves a real session behind.\n\n'
     + '  node scripts/exercise.mjs [--url <url>] [--token <value>] [--dir <scratch>]\n'
     + '                            [--keep] [--no-color]\n\n'
     + 'Environment (same priority as smoke.mjs: flag, then env, then default):\n'
-    + '  DSH_AS_MCP_URL, DSH_AS_MCP_TOKEN, DSH_HOME\n',
+    + '  DSH_MCP_SERVER_PRO_URL, DSH_MCP_SERVER_PRO_TOKEN, DSH_HOME\n',
   )
   process.exit(0)
 }
@@ -76,8 +76,9 @@ function resolveDshHome() {
 // variable, then the default — and the caller is told which one resolved
 // before anything is sent, since silently landing on the default endpoint is
 // exactly how a stray run once hit a real, already-running DSH instance.
+const envValue = (name, ...legacyNames) => [name, ...legacyNames].map((key) => process.env[key]?.trim()).find(Boolean)
 const urlFromArg = option('url', undefined)
-const urlFromEnv = process.env.DSH_AS_MCP_URL?.trim()
+const urlFromEnv = envValue('DSH_MCP_SERVER_PRO_URL', 'DSH_MCP_SERVER_URL', 'DSH_AS_MCP_URL')
 const endpoint = urlFromArg ?? urlFromEnv ?? 'http://127.0.0.1:8790/mcp'
 const endpointSource = urlFromArg ? 'arg' : urlFromEnv ? 'env' : 'default'
 process.stderr.write(`endpoint: ${endpoint} (${endpointSource})\n`)
@@ -110,7 +111,7 @@ function section(title) {
 
 // --- transport -------------------------------------------------------------
 
-let token = option('token', undefined) ?? process.env.DSH_AS_MCP_TOKEN?.trim()
+let token = option('token', undefined) ?? (envValue('DSH_MCP_SERVER_PRO_TOKEN', 'DSH_MCP_SERVER_TOKEN', 'DSH_AS_MCP_TOKEN') || undefined)
 let protocolVersion
 let nextId = 1
 let sessionHeader
@@ -191,7 +192,7 @@ async function must(name, args = {}) {
 
 // --- run -------------------------------------------------------------------
 
-process.stdout.write(`${bold('dsh-as-mcp-server acceptance run')}\n${dim(endpoint)}\n`)
+process.stdout.write(`${bold('dsh-mcp-server-pro acceptance run')}\n${dim(endpoint)}\n`)
 if (token === undefined) {
   process.stdout.write(`${red('no bearer token found')} — pass --token or create the token file\n`)
   process.exit(2)
@@ -202,9 +203,9 @@ section('handshake')
   const result = await rpc('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
-    clientInfo: { name: 'dsh-as-mcp-server-exercise', version: '1.0.0' },
+    clientInfo: { name: 'dsh-mcp-server-pro-exercise', version: '1.0.0' },
   })
-  check(result?.serverInfo?.name === 'dsh-as-mcp-server', 'initialize', `${result?.serverInfo?.name} ${result?.serverInfo?.version}`)
+  check(result?.serverInfo?.name === 'dsh-mcp-server-pro', 'initialize', `${result?.serverInfo?.name} ${result?.serverInfo?.version}`)
   protocolVersion = result?.protocolVersion
   await post({ jsonrpc: '2.0', method: 'notifications/initialized' })
 
@@ -418,7 +419,7 @@ section('surface')
 // `workspace_create` is idempotent across runs and exactly one registration ever
 // appears. The directory itself is deleted first so the "create a missing
 // directory" path is still exercised every time.
-const scratch = option('dir', join(tmpdir(), 'dsh-as-mcp-exercise'))
+const scratch = option('dir', join(tmpdir(), 'dsh-mcp-server-pro-exercise'))
 const projectPath = join(scratch, 'demo-project')
 await rm(projectPath, { recursive: true, force: true })
 const codePath = join(projectPath, 'fizzbuzz.mjs')
@@ -585,7 +586,7 @@ try {
     )
     check(
       awaited.replayed === true && /await marker/i.test(awaited.turn?.reply ?? '') &&
-        awaitPrompt.length === 1 && awaitPrompt[0]?.requestId === `dsh-as-mcp-idem-${awaitKey}`,
+        awaitPrompt.length === 1 && awaitPrompt[0]?.requestId === `dsh-mcp-server-pro-idem-${awaitKey}`,
       'a queue-then-retry awaits the queued turn without re-sending it',
       `${awaitPrompt.length} prompt(s), requestId ${String(awaitPrompt[0]?.requestId ?? 'absent').slice(-20)}`,
     )

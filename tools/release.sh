@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Release checklist for dsh-as-mcp-server, in the order the rounds actually run it.
+# Release checklist for dsh-mcp-server-pro, in the order the rounds actually run it.
 #
 # Every step here is one this project has gotten wrong at least once: a typecheck
 # skipped after a client-half edit, a tarball packed before a rebuild, a reinstall
@@ -83,7 +83,7 @@ step() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 fail() { printf '\033[31mFAILED: %s\033[0m\n' "$1" >&2; exit 1; }
 
 VERSION="$(node -e 'console.log(require("./package.json").version)')"
-TARBALL="/tmp/dsh-as-mcp-server-${VERSION}.tgz"
+TARBALL="/tmp/dsh-mcp-server-pro-${VERSION}.tgz"
 DESKTOP="$HOME/.dsh/profiles/desktop"
 RUNTIME="/Applications/DeepSeek Harness.app/Contents/Resources/runtime"
 
@@ -193,7 +193,7 @@ if [[ $ACCEPTANCE -eq 1 ]]; then
   DSH_HOME="$ACCEPT_HOME" "$RUNTIME/cli/bin/dsh" --profile "$PROFILE" --from-default-profile web --dump-config >/dev/null
   DSH_HOME="$ACCEPT_HOME" "$RUNTIME/cli/bin/dsh" plugin --profile "$PROFILE" add "$TARBALL" >/dev/null
   cat > "$PROFILE_DIR/cordis.patch.yml" <<EOF
-- id: dsh-as-mcp-server
+- id: dsh-mcp-server-pro
   config:
     http: { enabled: true, host: 127.0.0.1, port: ${PLUGIN_PORT}, path: /mcp, mountOnWebServer: false }
     tools: { workspace: true, session: true, files: true, shell: true, agentTools: true, usage: true }
@@ -230,7 +230,7 @@ if [[ $INSTALL -eq 1 ]]; then
   [[ -d "$DESKTOP" ]] || fail "no desktop profile at $DESKTOP"
   [[ -x "$RUNTIME/cli/bin/dsh" ]] || fail "no DSH runtime at $RUNTIME"
 
-  INSTALLED="$(DESKTOP="$DESKTOP" node -e 'try { console.log(require(process.env.DESKTOP + "/node_modules/dsh-as-mcp-server/package.json").version) } catch { console.log("none") }' 2>/dev/null || true)"
+  INSTALLED="$(DESKTOP="$DESKTOP" node -e 'try { console.log(require(process.env.DESKTOP + "/node_modules/dsh-mcp-server-pro/package.json").version) } catch { console.log("none") }' 2>/dev/null || true)"
   if [[ "$INSTALLED" == "$VERSION" ]]; then
     # Reinstalling the same file path is a no-op in pnpm: it reports success and
     # leaves the previous contents linked. A rebuild needs a new version path or a
@@ -240,26 +240,26 @@ if [[ $INSTALL -eq 1 ]]; then
 
   step "install into the desktop profile"
   STAMP="$(date +%Y%m%d-%H%M%S)"
-  BACKUP="$HOME/.dsh/backups/dsh-as-mcp-server-${VERSION}-pre-restart-${STAMP}"
+  BACKUP="$HOME/.dsh/backups/dsh-mcp-server-pro-${VERSION}-pre-restart-${STAMP}"
   mkdir -p "$BACKUP"
   cp "$DESKTOP"/package.json "$DESKTOP"/pnpm-lock.yaml "$DESKTOP"/cordis.patch.yml "$BACKUP"/
   cat > "$BACKUP/ROLLBACK.md" <<EOF
-# Rollback: desktop profile before restarting onto dsh-as-mcp-server ${VERSION}
+# Rollback: desktop profile before restarting onto dsh-mcp-server-pro ${VERSION}
 
-Current dependency: \`~/.dsh/packages/dsh-as-mcp-server-${VERSION}.tgz\`.
+Current dependency: \`~/.dsh/packages/dsh-mcp-server-pro-${VERSION}.tgz\`.
 Previous version: ${INSTALLED}.
 
   cd ~/.dsh/profiles/desktop
-  DSH_HOME=\$DSH_HOME "$RUNTIME/cli/bin/dsh" plugin --profile desktop add ~/.dsh/packages/dsh-as-mcp-server-${INSTALLED}.tgz
+  DSH_HOME=\$DSH_HOME "$RUNTIME/cli/bin/dsh" plugin --profile desktop add ~/.dsh/packages/dsh-mcp-server-pro-${INSTALLED}.tgz
 EOF
   echo "rollback directory: $BACKUP"
 
   npm pack --pack-destination "$HOME/.dsh/packages" >/dev/null
   # `plugin add` runs the pnpm DSH pins; DSH_HOME must be set for the harness CLI.
   DSH_HOME="${DSH_HOME:-$HOME/.dsh}" "$RUNTIME/cli/bin/dsh" plugin --profile desktop add \
-    "$HOME/.dsh/packages/dsh-as-mcp-server-${VERSION}.tgz"
+    "$HOME/.dsh/packages/dsh-mcp-server-pro-${VERSION}.tgz"
   DESKTOP="$DESKTOP" VERSION="$VERSION" node -e '
-    const installed = require(process.env.DESKTOP + "/node_modules/dsh-as-mcp-server/package.json").version
+    const installed = require(process.env.DESKTOP + "/node_modules/dsh-mcp-server-pro/package.json").version
     if (installed !== process.env.VERSION) {
       console.error(`desktop profile has ${installed}, expected ${process.env.VERSION}`)
       process.exit(1)

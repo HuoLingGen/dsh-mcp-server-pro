@@ -124,8 +124,8 @@ function check(name, condition, detail = '') {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2))
-  const url = options.url ?? process.env.DSH_AS_MCP_URL
-  if (url === undefined) throw new Error('pass --url (or set DSH_AS_MCP_URL) to the MCP endpoint')
+  const url = options.url ?? process.env.DSH_MCP_SERVER_PRO_URL
+  if (url === undefined) throw new Error('pass --url (or set DSH_MCP_SERVER_PRO_URL) to the MCP endpoint')
   const rpc = createClient(url, resolveToken(options))
 
   const tool = async (name, args) => {

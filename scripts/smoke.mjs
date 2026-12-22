@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Smoke-test a running dsh-as-mcp-server endpoint.
+ * Smoke-test a running dsh-mcp-server-pro endpoint.
  *
  * Read-only by default: it shakes hands, lists tools, and calls `dsh_info` and
  * `workspace_list`. With `--prompt <text>` it also runs one real round trip —
@@ -9,8 +9,8 @@
  * the same figure read back through `session_usage`.
  *
  * Configuration:
- *   DSH_AS_MCP_URL    endpoint URL, default http://127.0.0.1:8790/mcp
- *   DSH_AS_MCP_TOKEN  bearer token; otherwise read from
+ *   DSH_MCP_SERVER_PRO_URL    endpoint URL, default http://127.0.0.1:8790/mcp
+ *   DSH_MCP_SERVER_PRO_TOKEN  bearer token; otherwise read from
  *                     <DSH_HOME>/dsh-as-mcp/token
  *
  * Usage:
@@ -27,9 +27,9 @@ import { join } from 'node:path'
 const argv = process.argv.slice(2)
 if (argv.includes('--help') || argv.includes('-h')) {
   process.stdout.write(
-    'Smoke-test a running dsh-as-mcp-server endpoint.\n\n'
+    'Smoke-test a running dsh-mcp-server-pro endpoint.\n\n'
     + '  node scripts/smoke.mjs [--prompt <text>] [--url <url>] [--token <token>]\n\n'
-    + 'Environment: DSH_AS_MCP_URL, DSH_AS_MCP_TOKEN, DSH_HOME\n',
+    + 'Environment: DSH_MCP_SERVER_PRO_URL, DSH_MCP_SERVER_PRO_TOKEN, DSH_HOME\n',
   )
   process.exit(0)
 }
@@ -53,11 +53,12 @@ function tokenFilePath() {
 // the caller is told which one resolved before anything is sent, since
 // silently landing on the default endpoint is exactly how a stray run once
 // hit a real, already-running DSH instance instead of a test fixture.
+const envValue = (name, ...legacyNames) => [name, ...legacyNames].map((key) => process.env[key]?.trim()).find(Boolean)
 const urlFromArg = flag('url')
-const urlFromEnv = process.env.DSH_AS_MCP_URL?.trim()
+const urlFromEnv = envValue('DSH_MCP_SERVER_PRO_URL', 'DSH_MCP_SERVER_URL', 'DSH_AS_MCP_URL')
 const endpoint = urlFromArg ?? urlFromEnv ?? 'http://127.0.0.1:8790/mcp'
 const endpointSource = urlFromArg ? 'arg' : urlFromEnv ? 'env' : 'default'
-const token = flag('token') ?? process.env.DSH_AS_MCP_TOKEN?.trim() ?? readToken()
+const token = flag('token') ?? (envValue('DSH_MCP_SERVER_PRO_TOKEN', 'DSH_MCP_SERVER_TOKEN', 'DSH_AS_MCP_TOKEN') || readToken())
 const prompt = flag('prompt')
 
 process.stderr.write(`endpoint: ${endpoint} (${endpointSource})\n`)
@@ -129,14 +130,14 @@ async function callTool(name, args = {}) {
 }
 
 async function main() {
-  process.stdout.write(`dsh-as-mcp-server smoke test\n`)
+  process.stdout.write(`dsh-mcp-server-pro smoke test\n`)
   process.stdout.write(`${dim('endpoint')}  ${endpoint}\n`)
   process.stdout.write(
-    `${dim('token')}     ${token ? `from ${flag('token') ? '--token' : process.env.DSH_AS_MCP_TOKEN ? 'DSH_AS_MCP_TOKEN' : tokenFilePath()}` : 'MISSING'}\n\n`,
+    `${dim('token')}     ${token ? `from ${flag('token') ? '--token' : envValue('DSH_MCP_SERVER_PRO_TOKEN', 'DSH_MCP_SERVER_TOKEN') || envValue('DSH_MCP_SERVER_PRO_TOKEN', 'DSH_AS_MCP_TOKEN') ? 'DSH_MCP_SERVER_PRO_TOKEN' : tokenFilePath()}` : 'MISSING'}\n\n`,
   )
 
   if (!token) {
-    process.stdout.write(`${red('No bearer token found.')} Start DSH once so ${tokenFilePath()} exists,\nset DSH_AS_MCP_TOKEN, or point --url at another endpoint.\n`)
+    process.stdout.write(`${red('No bearer token found.')} Start DSH once so ${tokenFilePath()} exists,\nset DSH_MCP_SERVER_PRO_TOKEN, or point --url at another endpoint.\n`)
     process.exit(1)
   }
 
@@ -144,7 +145,7 @@ async function main() {
   const initialize = await rpc('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
-    clientInfo: { name: 'dsh-as-mcp-server-smoke', version: '0' },
+    clientInfo: { name: 'dsh-mcp-server-pro-smoke', version: '0' },
   })
   protocolVersion = initialize?.protocolVersion
   step(
@@ -213,8 +214,8 @@ async function main() {
   if (prompt !== undefined) {
     process.stdout.write(`\n${dim('--prompt mode: one real workspace → session → agent round trip')}\n`)
 
-    const dir = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-smoke-'))
-    const created = await callTool('workspace_create', { path: dir, title: 'dsh-as-mcp-server smoke test' })
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-smoke-'))
+    const created = await callTool('workspace_create', { path: dir, title: 'dsh-mcp-server-pro smoke test' })
     step(true, 'workspace_create', dir)
 
     const session = await callTool('session_create', { workspaceId: created.workspace.id })

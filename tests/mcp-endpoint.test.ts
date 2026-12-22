@@ -89,7 +89,7 @@ describe('MCP Streamable HTTP endpoint', () => {
     const body = (await readJsonRpc(response, 1)) as {
       result?: { serverInfo?: { name?: string }; protocolVersion?: string }
     }
-    expect(body.result?.serverInfo?.name).toBe('dsh-as-mcp-server')
+    expect(body.result?.serverInfo?.name).toBe('dsh-mcp-server-pro')
     expect(typeof body.result?.protocolVersion).toBe('string')
   })
 

@@ -5,7 +5,7 @@
  * with one path and written to another — the class of bug that a hand-written
  * form makes easy and that a reviewer cannot see.
  *
- * @module dsh-as-mcp/client/fields
+ * @module dsh-mcp-server-pro/client/fields
  */
 
 /**

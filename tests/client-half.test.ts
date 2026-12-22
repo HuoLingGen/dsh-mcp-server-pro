@@ -470,14 +470,14 @@ describe('the Claude Code stdio channel snippet', () => {
     expect(parse(stdioChannelSnippet({ url: DEFAULT_URL, version: '0.63.0' }))).toEqual({
       type: 'stdio',
       command: 'npx',
-      args: ['-y', 'dsh-as-mcp-server@0.63.0', '--channel'],
+      args: ['-y', 'dsh-mcp-server-pro@0.63.0', '--channel'],
     })
   })
 
   it('names only the URL for another loopback address, never a token', () => {
     for (const url of ['http://127.0.0.1:9000/mcp', 'http://localhost:8790/mcp', 'http://[::1]:8790/mcp']) {
       const entry = parse(stdioChannelSnippet({ url, version: '0.63.0', token: TOKEN }))
-      expect(entry.env).toEqual({ DSH_AS_MCP_URL: url })
+      expect(entry.env).toEqual({ DSH_MCP_SERVER_PRO_URL: url })
     }
   })
 
@@ -485,19 +485,19 @@ describe('the Claude Code stdio channel snippet', () => {
     const url = 'http://192.168.1.20:8790/mcp'
     const copied = stdioChannelSnippet({ url, version: '0.63.0', token: TOKEN })
     const shown = stdioChannelSnippet({ url, version: '0.63.0', token: maskSecret(TOKEN) })
-    expect(parse(copied).env).toEqual({ DSH_AS_MCP_URL: url, DSH_AS_MCP_TOKEN: TOKEN })
+    expect(parse(copied).env).toEqual({ DSH_MCP_SERVER_PRO_URL: url, DSH_MCP_SERVER_PRO_TOKEN: TOKEN })
     expect(shown).not.toContain(TOKEN)
-    expect((parse(shown).env as Record<string, string>).DSH_AS_MCP_TOKEN).toBe(maskSecret(TOKEN))
+    expect((parse(shown).env as Record<string, string>).DSH_MCP_SERVER_PRO_TOKEN).toBe(maskSecret(TOKEN))
   })
 
   it('uses the placeholder for a non-loopback endpoint whose token is unknown', () => {
     const entry = parse(stdioChannelSnippet({ url: 'https://dsh.example.com/mcp', version: '0.63.0' }))
-    expect(entry.env).toEqual({ DSH_AS_MCP_URL: 'https://dsh.example.com/mcp', DSH_AS_MCP_TOKEN: TOKEN_PLACEHOLDER })
+    expect(entry.env).toEqual({ DSH_MCP_SERVER_PRO_URL: 'https://dsh.example.com/mcp', DSH_MCP_SERVER_PRO_TOKEN: TOKEN_PLACEHOLDER })
   })
 
   it('falls back to @latest when no version is known', () => {
     for (const version of [undefined, '']) {
-      expect(parse(stdioChannelSnippet({ url: DEFAULT_URL, version })).args).toEqual(['-y', 'dsh-as-mcp-server@latest', '--channel'])
+      expect(parse(stdioChannelSnippet({ url: DEFAULT_URL, version })).args).toEqual(['-y', 'dsh-mcp-server-pro@latest', '--channel'])
     }
   })
 

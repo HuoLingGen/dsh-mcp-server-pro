@@ -3,30 +3,34 @@
        写成相对路径在 npm 页面上会是裂图。两个版本是因为 wordmark 是深海军蓝，
        在 GitHub 暗色主题下会看不见。 -->
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-dark.png">
-    <img src="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-light.png" width="380" alt="dsh-as-mcp-server">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/huolinggen/dsh-mcp-server-pro/main/assets/logo-dark.png">
+    <img src="https://raw.githubusercontent.com/huolinggen/dsh-mcp-server-pro/main/assets/logo-light.png" width="380" alt="dsh-mcp-server-pro">
   </picture>
 </p>
 
 <p align="center"><a href="README.md">English</a> | 中文</p>
 
 <p align="center">
-  <a href="https://github.com/xiseliuli/dsh-as-mcp/actions/workflows/ci.yml"><img src="https://github.com/xiseliuli/dsh-as-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/xiseliuli/dsh-as-mcp/releases"><img src="https://img.shields.io/github/v/release/xiseliuli/dsh-as-mcp?label=release&color=2f81f7" alt="Release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/xiseliuli/dsh-as-mcp?color=3fb950" alt="License: MIT"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/actions/workflows/ci.yml"><img src="https://github.com/huolinggen/dsh-mcp-server-pro/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/releases"><img src="https://img.shields.io/github/v/release/huolinggen/dsh-mcp-server-pro?label=release&color=2f81f7" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/huolinggen/dsh-mcp-server-pro?color=3fb950" alt="License: MIT"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" alt="TypeScript"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24-339933?logo=nodedotjs&logoColor=white" alt="Node"></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-server-8B5CF6" alt="MCP 服务"></a>
   <a href="https://github.com/topics/dsh-plugin"><img src="https://img.shields.io/badge/DSH-plugin-4B8BBE" alt="DSH 插件"></a>
 </p>
 
-**dsh-as-mcp-server** 将正在运行的 **DeepSeek Harness（DSH）** 暴露为 **MCP 服务**，让别的 agent —— Claude Code、
+**dsh-mcp-server-pro** 将完整的 **DeepSeek Harness（DSH）Agent** 封装为 **MCP Server**。它与连接其他 MCP 服务的 Manager/Client 插件方向相反：让别的 agent —— Claude Code、
 Codex、另一个 DSH、CI 任务、你自己写的脚本 —— 都能驱动它：创建工作区、新建会话、把编码
 任务交给 DSH 的 agent、读写文件、执行命令。
+
+**它可以完美替代 WebCodex 在远程连接、调度和驱动本机 DSH Agent 方面的作用**：外部 AI 助手直接通过标准 MCP 协议调用本机完整的 DSH 能力，不必再依赖 WebCodex 充当这一层远程执行入口。DSH 原有的 Agent、工具体系、会话和权限机制仍由 DSH 自身提供。
 
 端点跑在 DSH 宿主进程**内部**，所以通过 MCP 建出来的会话就是真正的 DSH 会话：它实时出现
 在 DSH 界面里，跑在 DSH 沙箱中，受和你手敲一样的那套权限策略约束。agent 本身没有任何东西
 是被重新实现的。
+
+同时内置可选的 OAuth 2.1 授权服务器能力，基于 OAuth 2.0 授权框架，支持资源元数据（RFC 9728）、授权服务器发现（RFC 8414）、动态客户端注册，以及授权码流程和 PKCE S256。
 
 ## 火灵根李长老增强版说明
 
@@ -65,7 +69,7 @@ DSH 是本地执行层，ChatGPT 是唯一决策大脑。使用前必须查询 d
 - 多次连续的远程工具调用可以记录在同一个会话轮次和步骤中，避免每次调用都变成互不相关的孤立记录。
 - 轨迹记录功能可以独立开关；关闭后停止记录，并且不再提供用于写入外部消息的 `dsh_print_message` 工具。
 
-**一句话概括：Web ChatGPT 负责思考和决策，dsh-as-mcp-server 负责把决策安全地交给本机 DSH 工具执行，并把真实执行轨迹带回 DSH 会话。**
+**一句话概括：Web ChatGPT 负责思考和决策，dsh-mcp-server-pro 负责把决策安全地交给本机 DSH 工具执行，并把真实执行轨迹带回 DSH 会话。**
 
 ## 工作原理
 
@@ -82,7 +86,7 @@ flowchart LR
 
   subgraph host["DSH 宿主进程"]
     direction TB
-    plugin["dsh-as-mcp-server<br/>（本插件）"]
+    plugin["dsh-mcp-server-pro<br/>（本插件）"]
     tools["workspace_* · session_*<br/>file_* · shell_* · dsh_tool_*"]
     services["harness 自己的服务<br/>workspace · session · fs · shell"]
     plugin --> tools --> services
@@ -100,15 +104,15 @@ flowchart LR
 **从 npm：**
 
 ```bash
-dsh plugin --profile <名称> add dsh-as-mcp-server
+dsh plugin --profile <名称> add @huolinggen/dsh-mcp-server-pro
 ```
 
-从源码 checkout 里跑，等价命令是 `pnpm dsh plugin --profile <名称> add dsh-as-mcp-server`。
+从源码 checkout 里跑，等价命令是 `pnpm dsh plugin --profile <名称> add @huolinggen/dsh-mcp-server-pro`。
 
 **从 GitHub：**
 
 ```bash
-dsh plugin --profile <名称> add github:xiseliuli/dsh-as-mcp
+dsh plugin --profile <名称> add github:huolinggen/dsh-mcp-server-pro
 ```
 
 git 安装拉下来的是源码，不是构建产物 `lib/`，所以 pnpm 得跑本包的 `prepare` 脚本
@@ -124,11 +128,11 @@ profile 的 `pnpm-workspace.yaml`（`~/.dsh/profiles/<名称>/pnpm-workspace.yam
 
 ```yaml
 allowBuilds:
-  'dsh-as-mcp-server@git+https://github.com/xiseliuli/dsh-as-mcp.git': true
+  '@huolinggen/dsh-mcp-server-pro@git+https://github.com/huolinggen/dsh-mcp-server-pro.git': true
   esbuild: true
 ```
 
-裸包名（`dsh-as-mcp-server: true`）永远不会放行 git 托管产物：pnpm 认的是带来源的身份，不是包名
+裸包名（`@huolinggen/dsh-mcp-server-pro: true`）永远不会放行 git 托管产物：pnpm 认的是带来源的身份，不是包名
 （[pnpm 文档](https://pnpm.io/settings/build#allowbuilds)）。
 
 更早的 pnpm（11.0–11.18）只认精确 key，因为「按仓库 URL 放行 tarball 形式的 `github:` 依赖」是
@@ -140,15 +144,15 @@ allowBuilds:
 `allowBuilds`，以报错里给出的 key 为准。
 
 这个放行等于允许在你机器上、在安装阶段执行这个包的构建代码。如果你把依赖钉死到某个 commit
-（`github:xiseliuli/dsh-as-mcp#<sha>`），key 就必须带那个 commit；上面那条仓库 URL 形式放行的是
+（`github:huolinggen/dsh-mcp-server-pro#<sha>`），key 就必须带那个 commit；上面那条仓库 URL 形式放行的是
 本仓库的任意 commit。
 
 **不想放行构建**，就装已经构建好的发布物——两者都带现成的 `lib/`，都不执行 `prepare`：
 
 ```bash
-dsh plugin --profile <名称> add dsh-as-mcp-server
+dsh plugin --profile <名称> add @huolinggen/dsh-mcp-server-pro
 dsh plugin --profile <名称> add \
-  https://github.com/xiseliuli/dsh-as-mcp/releases/download/v<版本>/dsh-as-mcp-server-<版本>.tgz
+  https://github.com/huolinggen/dsh-mcp-server-pro/releases/download/v<版本>/dsh-mcp-server-pro-<版本>.tgz
 ```
 
 git 安装还要求 DSH ≥ `0.1.5-rc.1`（见[兼容性](#兼容性)）；更老的运行时会拒绝加载，除非用
@@ -158,7 +162,7 @@ git 安装还要求 DSH ≥ `0.1.5-rc.1`（见[兼容性](#兼容性)）；更�
 
 ```bash
 pnpm pack
-dsh plugin --profile <名称> add /绝对路径/dsh-as-mcp-server-<版本>.tgz
+dsh plugin --profile <名称> add /绝对路径/dsh-mcp-server-pro-<版本>.tgz
 ```
 
 用**同一个** tarball 路径重装会悄悄沿用旧构建——原因和规避方法见下文「装进 DSH Desktop」一节，
@@ -172,12 +176,12 @@ dsh plugin --profile <名称> add /绝对路径/dsh-as-mcp-server-<版本>.tgz
 确认这一层已经合成进去：
 
 ```bash
-dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
+dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-mcp-server-pro'
 ```
 
 **给发布者：** GitHub 仓库要打上 `dsh-plugin` 这个 topic——插件发现就是靠它找到你的仓库；npm
 的 `latest` 标签要指向一个精确的稳定版本（不能是预发布版，也不能是范围），因为
-`dsh plugin add dsh-as-mcp-server` 解析的就是这个。
+`dsh plugin add @huolinggen/dsh-mcp-server-pro` 解析的就是这个。
 
 ## 让客户端接进来
 
@@ -188,11 +192,11 @@ dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
 3. 都没有时在首次运行生成并写入该文件，权限 `0600`。
 
 磁盘目录特意继续使用旧名称 `$DSH_HOME/dsh-as-mcp`，以便从旧包升级时保留已有 token 和 owned 会话记录；
-不要把它改名为 `dsh-as-mcp-server`。
+不要把它改名为 `dsh-mcp-server-pro`。
 
 默认端点是 `http://127.0.0.1:8790/mcp`。
 
-### 可选 OAuth 2.1 认证
+### 可选 OAuth 2.1（OAuth 2.0 授权框架）认证
 
 OAuth **默认关闭**。可以在设置面板的「OAuth 认证」分组打开，也可以配置：
 
@@ -238,21 +242,21 @@ oauth:
   "mcpServers": {
     "dsh": {
       "command": "npx",
-      "args": ["-y", "dsh-as-mcp-server"],
-      "env": { "DSH_AS_MCP_TOKEN": "<token>" }
+      "args": ["-y", "@huolinggen/dsh-mcp-server-pro"],
+      "env": { "DSH_MCP_SERVER_PRO_TOKEN": "<token>" }
     }
   }
 }
 ```
 
-`dsh-as-mcp-server --help` 会打印它将使用的端点和 token 状态。桥接脚本只会把**从 token 文件读到的**
-凭证发给回环端点；要把 `DSH_AS_MCP_URL` 指向远程，必须显式设置 `DSH_AS_MCP_TOKEN`——复制来的
+`dsh-mcp-server-pro --help` 会打印它将使用的端点和 token 状态。桥接脚本只会把**从 token 文件读到的**
+凭证发给回环端点；要把 `DSH_MCP_SERVER_PRO_URL` 指向远程，必须显式设置 `DSH_MCP_SERVER_PRO_TOKEN`——复制来的
 客户端配置因此无法悄悄把本机凭证外传。「回环」是**精确匹配**：`localhost`、`::1`，或字面量
 `127.x.x.x` 地址，因此 `127.0.0.1.example.com` 这类域名会被当作它实际所属的远程主机处理。
 scheme 可以省略：`127.0.0.1:8790/mcp` 也能识别。
 
 **Claude Code channel（research preview）** —— 同一个桥接脚本可以在某个 DSH 会话的 turn 结束时唤醒
-Claude Code。加上 `--channel`（或设 `DSH_AS_MCP_CHANNEL=1`），桥会声明 `claude/channel` 能力，并为每个
+Claude Code。加上 `--channel`（或设 `DSH_MCP_SERVER_PRO_CHANNEL=1`），桥会声明 `claude/channel` 能力，并为每个
 结束的 turn 写一行 `notifications/claude/channel`。工具调用原样转发，工具集与 HTTP 版完全一致。
 在 `~/.claude.json` 中：
 
@@ -269,8 +273,8 @@ Claude Code。加上 `--channel`（或设 `DSH_AS_MCP_CHANNEL=1`），桥会声�
 
 然后用 `claude --dangerously-load-development-channels server:dsh` 启动 Claude Code。
 
-- token 默认从 `$DSH_HOME/dsh-as-mcp/token` 读取；设置 `DSH_AS_MCP_TOKEN` 环境变量可覆盖。
-- `--channel-scope=owned`（默认；也可用 `DSH_AS_MCP_CHANNEL_SCOPE`）只为经本桥派发的会话
+- token 默认从 `$DSH_HOME/dsh-as-mcp/token` 读取；设置 `DSH_MCP_SERVER_PRO_TOKEN` 环境变量可覆盖。
+- `--channel-scope=owned`（默认；也可用 `DSH_MCP_SERVER_PRO_CHANNEL_SCOPE`）只为经本桥派发的会话
   （`session_create`、`session_fork`、`session_prompt`、`session_command`）通知；`all` 为除子 agent 会话外的
   所有会话通知。
 - Claude Code 只有走 **legacy**（2025 版）握手才会把它注册为 channel，所以桥在转发时把客户端
@@ -551,7 +555,7 @@ stateless 的旧式 GET **不是**推送通道，有状态会话的 GET 才是�
 （不认 `Last-Event-ID`），这之所以安全，正是因为通知不携带负载——客户端重新读一遍它被告知的资源即可。
 
 **安全与作用域。** 每个请求都要过 bearer 校验——包括长期打开的 2025 `GET` 流和会话 `DELETE`，所以不存在
-未鉴权的推送路径；被拒绝的请求返回 `401` 并带 `WWW-Authenticate: Bearer realm="dsh-as-mcp"`。
+未鉴权的推送路径；被拒绝的请求返回 `401` 并带 `WWW-Authenticate: Bearer realm="dsh-mcp-server-pro"`。
 `session.scope: "owned"` 同样约束通知，而不只是读取：只有本端点创建或 fork 的会话（记录在 owned id 集合
 里的那些）才会产生帧，因此这条通道无法用来枚举其他会话的 id。于是一个 owned 会话自己的 subagent 会话也不
 会产生帧——它父会话的 feed 照常发布，而这些 subagent 的 feed 仍**可读**，因为读取和工具一样沿 owned 树
@@ -749,7 +753,7 @@ token 数字不受影响。钱覆盖会话内每一次 LLM 调用，而 token �
 所以调用方 agent 的上下文里不会攒下这个凭证。启动时，短于 16 个字符的自定义 token 会触发告警；
 自动生成的 token 是 43 个字符的 CSPRNG 输出。
 
-- 被拒绝的请求返回 `401` 并带 `WWW-Authenticate: Bearer realm="dsh-as-mcp"`，标准 MCP 客户端因此
+- 被拒绝的请求返回 `401` 并带 `WWW-Authenticate: Bearer realm="dsh-mcp-server-pro"`，标准 MCP 客户端因此
   知道"带上配置好的 token 重试"才是解法，而不是把它当成端点不可用。realm 是固定标签，token 不会回显。
 - 声明超过 64 MiB 的请求体在读取前即返回 `413`；chunked 请求没有声明长度，但它的字节在流式
   读取时被计数，超过上限同样返回 `413`（实测：70 MB chunked 在 71 ms 内得到 `413`，而合法的
@@ -829,15 +833,15 @@ grep -rn watchUserPatches <dsh-desktop>/dsh-plugin-desktop/src/    # 无匹配
 ### 万一重启后起不来
 
 `~/.dsh/profiles/desktop/cordis.patch.yml` 清回 `[]` 即可，插件不会再参与启动；确认无误后
-再逐项排查。彻底移除：`cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server`。
+再逐项排查。彻底移除：`cd ~/.dsh/profiles/desktop && pnpm remove dsh-mcp-server-pro`。
 
 ### 1. 打包并装进 desktop profile
 
 ```bash
-cd /path/to/dsh-as-mcp && pnpm pack --pack-destination /tmp
+cd /path/to/dsh-mcp-server-pro && pnpm pack --pack-destination /tmp
 
 # raw pnpm，绕过 CLI 对保留 profile 名的限制
-cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-server-0.1.0.tgz
+cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-mcp-server-pro-0.1.0.tgz
 ```
 
 > **覆盖安装时，务必换一个 tarball 路径。**
@@ -845,17 +849,17 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-server-0.1.0.tgz
 > 一个能启动、能运行、但静默过期的构建。让每次构建的文件名唯一，spec 字符串才会跟着变：
 >
 > ```bash
-> TARBALL=/tmp/dsh-as-mcp-server-$(date +%s).tgz
-> cd /path/to/dsh-as-mcp && pnpm pack --pack-destination "$(dirname $TARBALL)"
-> mv /tmp/dsh-as-mcp-server-0.1.0.tgz "$TARBALL"
-> cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server && pnpm add "$TARBALL"
+> TARBALL=/tmp/dsh-mcp-server-pro-$(date +%s).tgz
+> cd /path/to/dsh-mcp-server-pro && pnpm pack --pack-destination "$(dirname $TARBALL)"
+> mv /tmp/dsh-mcp-server-pro-0.1.0.tgz "$TARBALL"
+> cd ~/.dsh/profiles/desktop && pnpm remove dsh-mcp-server-pro && pnpm add "$TARBALL"
 > ```
 >
 > 然后核对字节数是否真的相同，否则你测的是旧构建：
 >
 > ```bash
-> wc -c ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/lib/index.js \
->       /path/to/dsh-as-mcp/lib/index.js
+> wc -c ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/lib/index.js \
+>       /path/to/dsh-mcp-server-pro/lib/index.js
 > ```
 
 ### 2. 把插件行写进 profile 自己的 patch 层
@@ -864,8 +868,8 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-server-0.1.0.tgz
 
 ```yaml
 - insert:
-    - id: dsh-as-mcp-server
-      name: dsh-as-mcp-server
+    - id: dsh-mcp-server-pro
+      name: dsh-mcp-server-pro
       config:
         http:
           enabled: true
@@ -884,21 +888,21 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-server-0.1.0.tgz
 
 保存后**重启 DSH Desktop**，插件才会挂载。
 
-> ⚠️ **不要同时把 `dsh-as-mcp-server` 加进 `dsh.profile.bundles`。** bundle 会贡献它自己的行，于是最终
+> ⚠️ **不要同时把 `dsh-mcp-server-pro` 加进 `dsh.profile.bundles`。** bundle 会贡献它自己的行，于是最终
 > 组合里会出现**两行同 id**（`dsh --profile <name> --dump-config` 会直接显示出 2 行）。用 patch
 > 层就只走 patch 层。反过来说，想让它跨重启常驻时，才改用 `dsh plugin add` 走 bundle 路线。
 >
 > 后果比"多一行"严重得多：**设置面板的每一次写入都会被拒绝**，错误是
-> `Configuration for "dsh-as-mcp-server" is overridden by a home patch or command-line overlay`。DSH 的
+> `Configuration for "dsh-mcp-server-pro" is overridden by a home patch or command-line overlay`。DSH 的
 > config editor 拿**第一行**组合结果校验编辑，而 Loader 生效的是**最后一行**，两行同 id 时永远
 > 对不上，于是什么也存不下去。面板只会显示"写入失败，已重新读取。请重试。"，看起来像偶发故障，
 > 而不是组合写错了。走 bundle 路线就删掉手写的 `- insert:` 那一行；走 patch 路线就把
-> `dsh-as-mcp-server` 从 `dsh.profile.bundles` 里去掉。
+> `dsh-mcp-server-pro` 从 `dsh.profile.bundles` 里去掉。
 
 ### 3. 冒烟验证
 
 ```bash
-node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs
+node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs
 ```
 
 它会读 `<DSH_HOME>/dsh-as-mcp/token`、握手、列出工具、调 `dsh_info` 报出该 profile 实际挂载了
@@ -908,14 +912,14 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs
 token，再经 `session_usage` 把同一个总量读回来核对）：
 
 ```bash
-node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs \
+node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs \
   --prompt "在当前工作区创建 hello.txt，内容为 hi，然后读回来确认"
 ```
 
 ### 4. 卸载
 
 把 `~/.dsh/profiles/desktop/cordis.patch.yml` 清回 `[]` 并重启，插件就不再挂载。
-要彻底移除：`cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server`。
+要彻底移除：`cd ~/.dsh/profiles/desktop && pnpm remove dsh-mcp-server-pro`。
 
 ## 配置
 
@@ -924,8 +928,8 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs \
 未知键会在启动时报错并指名是哪个键，因为一个被静默忽略的拼写错误意味着你的覆盖根本没生效。
 
 ```yaml
-- id: dsh-as-mcp-server
-  name: dsh-as-mcp-server
+- id: dsh-mcp-server-pro
+  name: dsh-mcp-server-pro
   config:
     http:
       enabled: true          # 插件自有的监听
@@ -1000,7 +1004,7 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs \
 ## 设置面板
 
 宿主挂载了 settings 服务时（DSH Desktop 与 `dsh web` 都有），插件会在设置面板里贡献一个
-**MCP 服务** 分组。它编辑的就是上面那段配置所在的 `dsh-as-mcp-server` 命名空间——面板和文件是同一个
+**MCP 服务** 分组。它编辑的就是上面那段配置所在的 `dsh-mcp-server-pro` 命名空间——面板和文件是同一个
 值的两种视图，不是两份副本。
 
 同一份面板也会出现在**插件页**：本 bundle 自己的详情页里，通过宿主的 `plugins.bundle.config`
@@ -1009,7 +1013,7 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs \
 插件页的单元格与设置页一样，只在宿主确实提供这一项的配置表单时才注册；宿主插件页没有这个插槽时
 什么都不显示，设置入口不受影响。
 
-HTTP 客户端配置下方，面板还提供可复制的 Claude Code **stdio · channel** 配置（`npx -y dsh-as-mcp-server@<版本> --channel`）
+HTTP 客户端配置下方，面板还提供可复制的 Claude Code **stdio · channel** 配置（`npx -y @huolinggen/dsh-mcp-server-pro@<版本> --channel`）
 和启动命令 `claude --dangerously-load-development-channels server:dsh`，详见上文 Claude Code channel 一节。
 
 面板提供实时 Agent 工具清单：内置工具与 `local@...` 插件工具分组标识，每项可设置为**启用 / 默认 / 禁止**。清单汇总当前存活 Agent 的注册范围；某个插件工具要等使用其预设的 Agent 创建并注册后才会出现。`agentTools.includePluginTools` 控制是否纳入插件工具。每个插件工具的**默认**状态表示名字不在两个名单中，直接沿用当前 DSH Agent 权限；**启用**加入 `pluginAllow` 白名单；**禁止**加入 `pluginDeny` 黑名单，禁止优先。内置工具由 `agentTools.policy.blacklist` 决定模式：`false`（默认）为白名单模式，`true` 为黑名单模式；两种模式下显式禁止都优先。
@@ -1188,7 +1192,7 @@ pnpm test        # vitest
 loader 契约都是被真正跑过的，不是 mock 出来的。
 
 另有两个脚本针对**运行中的端点**，这是另一回事。两者解析端点的方式完全一致——`--url`／
-`--token` 参数优先，其次是 `DSH_AS_MCP_URL`／`DSH_AS_MCP_TOKEN`，最后才是回环默认值——而且
+`--token` 参数优先，其次是 `DSH_MCP_SERVER_PRO_URL`／`DSH_MCP_SERVER_PRO_TOKEN`，最后才是回环默认值——而且
 两者都会在发出第一个请求之前把解析到的端点及其来源（`arg`／`env`／`default`）打到 stderr，
 这样一次误跑就不会悄悄打到默认端口上恰好在监听的某个 DSH 实例：
 
@@ -1285,40 +1289,38 @@ DSH 实例吗"——而为了回答这个问题，它会给一个真实的 DSH a
 
 ## 发布（维护者）
 
-**一次性设置**，在 GitHub 仓库建好之后：
+**GitHub 仓库：** [huolinggen/dsh-mcp-server-pro](https://github.com/huolinggen/dsh-mcp-server-pro)
+**npm 包名：** @huolinggen/dsh-mcp-server-pro
 
-1. 把仓库里所有 `xiseliuli/dsh-as-mcp` 占位符（package.json 的 `repository`、`homepage`、`bugs`，以及
-   两份 README）替换成真实的 `xiseliuli/dsh-as-mcp`——一次全局替换就够，因为每处拼法都一样。
-2. 打上插件发现要靠的 topic：`gh repo edit xiseliuli/dsh-as-mcp --add-topic dsh-plugin`。
-3. Trusted Publishing 没法完成包的**第一次**发布——npm 要求先有这个包存在于 registry 上，
-   才能给它挂 Trusted Publisher（[`npm trust` 文档](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
-   把这条前提写得很直白："Package must exist: The package you're configuring must already exist
-   on the npm registry."）。所以第一版必须手动发：在 checkout 里跑
-   `npm publish --access public`（或者不想碰长期凭证的话，先 `npm login --auth-type=web` 再
-   发布）。这次发布成功之后，这个包才会有 Settings 页可配。
-4. 在 npmjs.com 上打开这个包 → **Settings** → **Trusted Publisher**，填入这个仓库的 owner、
-   仓库名，以及精确的 workflow 文件名 `release.yml`。从这之后的每次发布都走
-   `.github/workflows/release.yml` 的 OIDC 流程，不再涉及 `NPM_TOKEN`。
+1. 在 GitHub 用户 huolinggen 名下创建新仓库，并将本项目推送到该仓库。
+2. 添加 DSH 插件发现标签：gh repo edit huolinggen/dsh-mcp-server-pro --add-topic dsh-plugin。
+3. npm 首次发布需要手动完成：先执行 npm login --auth-type=web 登录，再执行 npm publish --access public。npm 要求包先存在，之后才能配置 Trusted Publisher。
+4. 在 npmjs.com 打开 @huolinggen/dsh-mcp-server-pro → Settings → Trusted Publisher，选择 GitHub Actions，填写 owner huolinggen、repository dsh-mcp-server-pro 和 workflow 文件名 release.yml。然后在 GitHub 仓库 Actions Variables 中设置 NPM_PUBLISH=true。之后打 tag 即由 GitHub Actions 通过 OIDC 自动发布，不需要长期保存 NPM_TOKEN。
 
 **每次发布：**
 
-```bash
+~~~bash
 npm version patch   # 或 minor / major
 git push --follow-tags
-```
+~~~
 
-推上去的 tag 会触发 `release.yml`：校验 tag 与 `package.json` 的版本一致、build、test，然后
-发布——如果是预发布版本就发到 `next` 这个 dist-tag，而不是 `latest`。
+推送 tag 后，release.yml 会校验 tag 与 package.json 版本、构建、测试、创建 GitHub Release，并发布到 npm；预发布版本使用 next，正式版本使用 latest。
 
-**发布之后，验证它真的能装上：**
+**发布后验证安装：**
 
-```bash
-dsh plugin --profile <名称> add dsh-as-mcp-server
-dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
-```
+~~~bash
+dsh plugin --profile <名称> add @huolinggen/dsh-mcp-server-pro
+dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-mcp-server-pro'
+~~~
 
-这就是上面「安装」一节里同一套安装/验证组合，只是这次针对的是刚发出去的版本。
+## 参与贡献
+
+提交贡献前需要同意[贡献者许可协议（CLA）](CONTRIBUTOR_LICENSE_AGREEMENT.md)。具体流程和本地检查要求见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可证
 
 MIT
+
+## 项目来源
+
+本项目修改自 [xiseliuli/dsh-as-mcp](https://github.com/xiseliuli/dsh-as-mcp)。由于后续改动较大，发展路线与重点已明显不同，因此独立维护为一个新的插件项目。

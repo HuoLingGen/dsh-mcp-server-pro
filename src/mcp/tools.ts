@@ -184,7 +184,7 @@ function guard<A>(
     try {
       return await body(args, ctx)
     } catch (error) {
-      log.warn(`[dsh-as-mcp-server] %s failed:`, name, error)
+      log.warn(`[dsh-mcp-server-pro] %s failed:`, name, error)
       return {
         content: [{
           type: 'text',

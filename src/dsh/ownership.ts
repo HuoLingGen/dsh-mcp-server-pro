@@ -13,7 +13,7 @@
  * fail-closed in the only way that matters — a missing or corrupt file means "no
  * sessions are owned", which hides sessions rather than exposing them.
  *
- * @module dsh-as-mcp/dsh/ownership
+ * @module dsh-mcp-server-pro/dsh/ownership
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'

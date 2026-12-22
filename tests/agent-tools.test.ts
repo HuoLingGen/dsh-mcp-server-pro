@@ -559,7 +559,7 @@ describe('callAgentTool', () => {
     expect(result).toMatchObject({ name: 'read', ok: true, value: { ran: 'read' }, text: 'ran read' })
     expect(tools.calls[0]?.args).toEqual({ file_path: '/a.txt' })
     // A correlation id is the harness's, not the caller's.
-    expect(tools.calls[0]?.callId).toMatch(/^dsh-as-mcp-/)
+    expect(tools.calls[0]?.callId).toMatch(/^dsh-mcp-server-pro-/)
   })
 
   it('refuses a name the allow-list does not carry, even though it is visible', async () => {
@@ -686,7 +686,7 @@ describe('callAgentTool on the DSH 0.2.2 batch contract', () => {
     // an object would be preserved as text and reach the tool as a string.
     expect(batch?.calls[0]?.arguments).toBe(JSON.stringify({ file_path: '/a.txt' }))
     // The call id is the harness's correlation id, not the caller's.
-    expect(batch?.calls[0]?.id).toMatch(/^dsh-as-mcp-/)
+    expect(batch?.calls[0]?.id).toMatch(/^dsh-mcp-server-pro-/)
     // The agent is the scope the batch runs under.
     expect(batch?.agent).toBe(AGENT)
     expect(batch?.signal).toBeInstanceOf(AbortSignal)

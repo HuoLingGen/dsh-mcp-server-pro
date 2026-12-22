@@ -44,7 +44,7 @@ jobs:
           fi
           echo "pkg_version=$pkg_version" >> "$GITHUB_ENV"
 
-      # The DSH marketplace resolves `dsh plugin add dsh-as-mcp-server` against npm's
+      # The DSH marketplace resolves `dsh plugin add dsh-mcp-server-pro` against npm's
       # `latest` dist-tag and requires it to be an exact stable version, so a
       # prerelease (anything with a `-` suffix, e.g. `0.2.0-rc.1`) publishes
       # under `next` instead and never touches `latest`.
@@ -63,7 +63,11 @@ jobs:
       - run: pnpm run build
 
       - name: Pack the tarball attached to the GitHub Release
-        run: npm pack
+        run: |
+          tarball="$(npm pack --silent)"
+          asset="dsh-mcp-server-pro-${pkg_version}.tgz"
+          mv "$tarball" "$asset"
+          echo "release_asset=$asset" >> "$GITHUB_ENV"
 
       # The GitHub Release is created BEFORE the npm step on purpose. It is the
       # deliverable that never depends on npm credentials, so a tag always
@@ -79,9 +83,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dsh-as-mcp-server-*.tgz --clobber
+            gh release upload "$GITHUB_REF_NAME" "$release_asset" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dsh-as-mcp-server-*.tgz --title "$GITHUB_REF_NAME" --generate-notes
+            gh release create "$GITHUB_REF_NAME" "$release_asset" --title "$GITHUB_REF_NAME" --generate-notes
           fi
 
       # npm publishing is gated off until the package exists on npm and a

@@ -312,7 +312,7 @@ describe('stdio bridge push channel', () => {
       }
       respondToPost(request, response, { sessionId: 'fake-session-a' })
     })
-    const bridge = startBridge({ DSH_AS_MCP_URL: fake.url, DSH_AS_MCP_TOKEN: TOKEN })
+    const bridge = startBridge({ DSH_MCP_SERVER_PRO_URL: fake.url, DSH_MCP_SERVER_PRO_TOKEN: TOKEN })
 
     try {
       bridge.send(INITIALIZE_REQUEST)
@@ -373,7 +373,7 @@ describe('stdio bridge push channel', () => {
       // A stateless endpoint: no mcp-session-id on the initialize reply.
       respondToPost(request, response)
     })
-    const bridge = startBridge({ DSH_AS_MCP_URL: fake.url, DSH_AS_MCP_TOKEN: TOKEN })
+    const bridge = startBridge({ DSH_MCP_SERVER_PRO_URL: fake.url, DSH_MCP_SERVER_PRO_TOKEN: TOKEN })
 
     try {
       bridge.send(INITIALIZE_REQUEST)
@@ -408,7 +408,7 @@ describe('stdio bridge push channel', () => {
       }
       respondToPost(request, response, { sessionId: 'fake-session-b' })
     })
-    const bridge = startBridge({ DSH_AS_MCP_URL: fake.url, DSH_AS_MCP_TOKEN: TOKEN })
+    const bridge = startBridge({ DSH_MCP_SERVER_PRO_URL: fake.url, DSH_MCP_SERVER_PRO_TOKEN: TOKEN })
 
     try {
       bridge.send(INITIALIZE_REQUEST)
@@ -454,7 +454,7 @@ describe('stdio bridge push channel', () => {
       }
       respondToPost(request, response, { sessionId: 'fake-session-c' })
     })
-    const bridge = startBridge({ DSH_AS_MCP_URL: fake.url, DSH_AS_MCP_TOKEN: TOKEN })
+    const bridge = startBridge({ DSH_MCP_SERVER_PRO_URL: fake.url, DSH_MCP_SERVER_PRO_TOKEN: TOKEN })
 
     try {
       bridge.send(INITIALIZE_REQUEST)
@@ -503,7 +503,7 @@ describe('stdio ⇄ HTTP bridge', () => {
 
   it('completes the handshake, lists tools, and calls one over stdio', async () => {
     const { stdout, stderr, code } = await runBridge({
-      env: { DSH_AS_MCP_URL: url, DSH_AS_MCP_TOKEN: TOKEN },
+      env: { DSH_MCP_SERVER_PRO_URL: url, DSH_MCP_SERVER_PRO_TOKEN: TOKEN },
       lines: [
         JSON.stringify({
           jsonrpc: '2.0',
@@ -539,7 +539,7 @@ describe('stdio ⇄ HTTP bridge', () => {
     expect(replies.map((reply) => reply.id)).toEqual([1, 2, 3])
 
     const initialize = replies[0]?.result as { serverInfo?: { name?: string }; protocolVersion?: string }
-    expect(initialize.serverInfo?.name).toBe('dsh-as-mcp-server')
+    expect(initialize.serverInfo?.name).toBe('dsh-mcp-server-pro')
 
     const list = replies[1]?.result as { tools?: { name: string }[] }
     expect((list.tools ?? []).map((tool) => tool.name)).toContain('workspace_create')
@@ -559,7 +559,7 @@ describe('stdio ⇄ HTTP bridge', () => {
     await writeFile(join(home, 'dsh-as-mcp', 'token'), `${TOKEN}\n`, { mode: 0o600 })
 
     const { stdout, stderr, code } = await runBridge({
-      env: { DSH_AS_MCP_URL: url, DSH_HOME: home, DSH_AS_MCP_TOKEN: '' },
+      env: { DSH_MCP_SERVER_PRO_URL: url, DSH_HOME: home, DSH_MCP_SERVER_PRO_TOKEN: '' },
       lines: [JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })],
       expectLines: 1,
     })
@@ -572,7 +572,7 @@ describe('stdio ⇄ HTTP bridge', () => {
 
   it('answers a request in-band when the endpoint rejects the token', async () => {
     const { stdout, code } = await runBridge({
-      env: { DSH_AS_MCP_URL: url, DSH_AS_MCP_TOKEN: 'wrong-token' },
+      env: { DSH_MCP_SERVER_PRO_URL: url, DSH_MCP_SERVER_PRO_TOKEN: 'wrong-token' },
       lines: [JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'tools/list', params: {} })],
       expectLines: 1,
     })
@@ -588,7 +588,7 @@ describe('stdio ⇄ HTTP bridge', () => {
 
   it('prints a help page naming the endpoint and token state', async () => {
     const child = spawn(process.execPath, [bridgePath, '--help'], {
-      env: { ...process.env, DSH_AS_MCP_URL: url, DSH_AS_MCP_TOKEN: TOKEN },
+      env: { ...process.env, DSH_MCP_SERVER_PRO_URL: url, DSH_MCP_SERVER_PRO_TOKEN: TOKEN },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let text = ''
@@ -596,7 +596,7 @@ describe('stdio ⇄ HTTP bridge', () => {
     for await (const chunk of child.stdout) text += chunk
     await new Promise((resolve) => child.on('close', resolve))
 
-    expect(text).toContain('dsh-as-mcp-server')
+    expect(text).toContain('dsh-mcp-server-pro')
     expect(text).toContain(url)
     expect(text).toContain('Token:    set')
   })
@@ -616,9 +616,9 @@ describe('the bridge does not exfiltrate the persisted token', () => {
     const child = spawn(process.execPath, [bridgePath], {
       env: {
         ...process.env,
-        DSH_AS_MCP_URL: 'http://example.invalid:8790/mcp',
+        DSH_MCP_SERVER_PRO_URL: 'http://example.invalid:8790/mcp',
         DSH_HOME: home,
-        DSH_AS_MCP_TOKEN: '',
+        DSH_MCP_SERVER_PRO_TOKEN: '',
       },
       stdio: ['ignore', 'ignore', 'pipe'],
     })
@@ -643,9 +643,9 @@ describe('the bridge does not exfiltrate the persisted token', () => {
     const { code, stderr } = await runBridge({
       env: {
         ...process.env,
-        DSH_AS_MCP_URL: 'http://example.invalid:8790/mcp',
+        DSH_MCP_SERVER_PRO_URL: 'http://example.invalid:8790/mcp',
         DSH_HOME: home,
-        DSH_AS_MCP_TOKEN: TOKEN,
+        DSH_MCP_SERVER_PRO_TOKEN: TOKEN,
       },
       lines: [],
       expectLines: 0,
@@ -680,7 +680,7 @@ describe('the bridge does not exfiltrate the persisted token', () => {
   ])('treats %s as loopback: %s', async (target, loopback) => {
     const home = await homeWithTokenFile()
     const { stderr, code } = await runBridge({
-      env: { ...process.env, DSH_AS_MCP_URL: target, DSH_HOME: home, DSH_AS_MCP_TOKEN: '' },
+      env: { ...process.env, DSH_MCP_SERVER_PRO_URL: target, DSH_HOME: home, DSH_MCP_SERVER_PRO_TOKEN: '' },
       lines: [],
       expectLines: 0,
     })

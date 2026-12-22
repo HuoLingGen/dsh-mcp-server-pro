@@ -20,7 +20,7 @@
  * - Both amounts are labelled with what they are, because the two differ and
  *   conflating them is the easy mistake. See {@link CostReport}.
  *
- * @module dsh-as-mcp/dsh/cost
+ * @module dsh-mcp-server-pro/dsh/cost
  */
 
 import { serviceOf, type DshCostMeter } from './types.js'

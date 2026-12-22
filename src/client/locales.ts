@@ -6,11 +6,11 @@
  * type map are needed. The same store backs both the nav label and the `t` prop,
  * so registering once serves both.
  *
- * @module dsh-as-mcp/client/locales
+ * @module dsh-mcp-server-pro/client/locales
  */
 
 /** Locale namespace this section owns. */
-export const NS = 'dsh-as-mcp-server'
+export const NS = 'dsh-mcp-server-pro'
 
 /** Simplified Chinese dictionary. */
 export const zh: Record<string, string> = {

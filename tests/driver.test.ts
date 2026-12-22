@@ -1117,7 +1117,7 @@ describe('bounded replies', () => {
     const sessions = fakeSessions()
     // The fake prompt() stamps source.rpcId from the request it was given.
     await (sessions.controller.prompt as (request: unknown) => Promise<unknown>)({
-      requestId: 'dsh-as-mcp-idem-corr-1',
+      requestId: 'dsh-mcp-server-pro-idem-corr-1',
       sessionId: 'session-1',
       mode: 'queue',
       content: [{ type: 'text', text: 'correlated prompt' }],
@@ -1130,7 +1130,7 @@ describe('bounded replies', () => {
     const { driver } = driverWith(sessions)
     const transcript = await driver.readTranscript('session-1', 10)
     const user = transcript.messages.find((message) => message.role === 'user')
-    expect(user?.requestId).toBe('dsh-as-mcp-idem-corr-1')
+    expect(user?.requestId).toBe('dsh-mcp-server-pro-idem-corr-1')
     // Assistant messages have no admission id.
     expect(transcript.messages.find((message) => message.role === 'assistant')?.requestId).toBeUndefined()
   })

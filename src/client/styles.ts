@@ -7,11 +7,11 @@
  *
  * Colours are DSH tokens so the panel follows whatever theme the user runs.
  *
- * @module dsh-as-mcp/client/styles
+ * @module dsh-mcp-server-pro/client/styles
  */
 
 /** The plugin's id, used to attribute the injected style tag. */
-export const CLIENT_ID = 'dsh-as-mcp-server'
+export const CLIENT_ID = 'dsh-mcp-server-pro'
 
 /** Panel stylesheet. */
 export const CSS = `

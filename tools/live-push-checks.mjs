@@ -315,7 +315,7 @@ function createRunner() {
 /** Start the stdio bridge and drive one JSON-RPC line. */
 function spawnBridge(url, token) {
   const bridge = spawn(process.execPath, [resolve('bin/mcp-stdio.mjs')], {
-    env: { ...process.env, DSH_AS_MCP_URL: url, DSH_AS_MCP_TOKEN: token },
+    env: { ...process.env, DSH_MCP_SERVER_PRO_URL: url, DSH_MCP_SERVER_PRO_TOKEN: token },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   const messages = []
@@ -682,7 +682,7 @@ async function main() {
           },
         })
         const init = await bridge.waitFor((message) => message?.id === 1, 8_000)
-        if (init?.result?.serverInfo?.name !== 'dsh-as-mcp-server') {
+        if (init?.result?.serverInfo?.name !== 'dsh-mcp-server-pro') {
           throw new Error(`bridge initialize reply: ${JSON.stringify(init ?? null)}`)
         }
         await bridge.send({ jsonrpc: '2.0', method: 'notifications/initialized' })

@@ -23,8 +23,8 @@
  *   node tools/live-checks.mjs --url http://127.0.0.1:8790/mcp --old-endpoint
  *
  * The endpoint resolution matches the shipped scripts: `--url`, then
- * `DSH_AS_MCP_URL`, then the loopback default; the token comes from `--token`,
- * then `DSH_AS_MCP_TOKEN`, then `<DSH_HOME>/dsh-as-mcp/token`.
+ * `DSH_MCP_SERVER_PRO_URL`, then the loopback default; the token comes from `--token`,
+ * then `DSH_MCP_SERVER_PRO_TOKEN`, then `<DSH_HOME>/dsh-as-mcp/token`.
  *
  * @module dsh-as-mcp/tools/live-checks
  */
@@ -54,13 +54,13 @@ const resolveDshHome = () =>
     ? process.env.DSH_HOME
     : join(homedir(), '.dsh')
 
-let endpoint = option('--url', process.env.DSH_AS_MCP_URL ?? 'http://127.0.0.1:8790/mcp')
+let endpoint = option('--url', process.env.DSH_MCP_SERVER_PRO_URL ?? 'http://127.0.0.1:8790/mcp')
 const mountedOnly = process.argv.includes('--mounted-only')
-const urlSource = option('--url', undefined) !== undefined ? 'arg' : process.env.DSH_AS_MCP_URL !== undefined ? 'env' : 'default'
+const urlSource = option('--url', undefined) !== undefined ? 'arg' : process.env.DSH_MCP_SERVER_PRO_URL !== undefined ? 'env' : 'default'
 if (!endpoint.endsWith('/mcp') && !endpoint.includes('?')) endpoint = endpoint.replace(/\/+$/, '') + '/mcp'
 
-let token = option('--token', process.env.DSH_AS_MCP_TOKEN?.trim())
-const tokenSource = option('--token', undefined) !== undefined ? 'arg' : process.env.DSH_AS_MCP_TOKEN !== undefined ? 'env' : 'file'
+let token = option('--token', process.env.DSH_MCP_SERVER_PRO_TOKEN?.trim())
+const tokenSource = option('--token', undefined) !== undefined ? 'arg' : process.env.DSH_MCP_SERVER_PRO_TOKEN !== undefined ? 'env' : 'file'
 if (token === undefined) {
   const path = join(resolveDshHome(), 'dsh-as-mcp', 'token')
   if (existsSync(path)) token = (await readFile(path, 'utf8')).trim()

@@ -209,7 +209,7 @@ class Bridge {
 
   constructor(url: string, args: string[] = ['--channel'], env: Record<string, string> = {}) {
     this.child = spawn(process.execPath, [bridgePath, ...args], {
-      env: { ...process.env, DSH_AS_MCP_URL: url, DSH_AS_MCP_TOKEN: 'test-token', ...env },
+      env: { ...process.env, DSH_MCP_SERVER_PRO_URL: url, DSH_MCP_SERVER_PRO_TOKEN: 'test-token', ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     this.child.on('close', (code) => { this.exitCode = code })

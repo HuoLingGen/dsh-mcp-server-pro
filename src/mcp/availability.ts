@@ -11,7 +11,7 @@
  * pre-flight aid for avoiding a doomed call, not a second authorization layer —
  * every tool still checks its own service at call time.
  *
- * @module dsh-as-mcp/mcp/availability
+ * @module dsh-mcp-server-pro/mcp/availability
  */
 
 import type { Config, ToolToggles } from '../config.js'

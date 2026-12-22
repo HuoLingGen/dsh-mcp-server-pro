@@ -18,9 +18,9 @@ import {
 } from './snippet.js'
 
 /** Injected by `scripts/build-client.mjs` from package.json; absent when the source runs unbundled. */
-declare const __DSH_AS_MCP_VERSION__: string | undefined
+declare const __DSH_MCP_SERVER_PRO_VERSION__: string | undefined
 
-const PLUGIN_VERSION = typeof __DSH_AS_MCP_VERSION__ === 'string' ? __DSH_AS_MCP_VERSION__ : undefined
+const PLUGIN_VERSION = typeof __DSH_MCP_SERVER_PRO_VERSION__ === 'string' ? __DSH_MCP_SERVER_PRO_VERSION__ : undefined
 
 /** The bound settings namespace, as the section consumes it. */
 export interface SectionStore {

@@ -13,7 +13,7 @@ async function runSmoke(args: string[], env: Record<string, string> = {}): Promi
   stderr: string
 }> {
   const child = spawn(process.execPath, [smokePath, ...args], {
-    env: { ...process.env, DSH_AS_MCP_TOKEN: TOKEN, ...env },
+    env: { ...process.env, DSH_MCP_SERVER_PRO_TOKEN: TOKEN, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let stdout = ''
@@ -50,7 +50,7 @@ describe('scripts/smoke.mjs', { timeout: 30_000, retry: 1 }, () => {
     expect(stderr).toBe(`endpoint: ${url} (arg)\n`)
     expect(code).toBe(0)
     expect(stdout).toContain('initialize')
-    expect(stdout).toContain('dsh-as-mcp-server')
+    expect(stdout).toContain('dsh-mcp-server-pro')
     expect(stdout).toContain('tools/list')
     expect(stdout).toContain('tools/call dsh_info')
     expect(stdout).toContain('endpoint status')
@@ -59,16 +59,16 @@ describe('scripts/smoke.mjs', { timeout: 30_000, retry: 1 }, () => {
     expect(stdout).toContain('OK —')
   })
 
-  it('falls back to DSH_AS_MCP_URL when --url is not given', async () => {
-    const { code, stderr } = await runSmoke([], { DSH_AS_MCP_URL: url })
+  it('falls back to DSH_MCP_SERVER_PRO_URL when --url is not given', async () => {
+    const { code, stderr } = await runSmoke([], { DSH_MCP_SERVER_PRO_URL: url })
     expect(stderr).toBe(`endpoint: ${url} (env)\n`)
     expect(code).toBe(0)
   })
 
-  it('prefers --url over DSH_AS_MCP_URL when both are given', async () => {
+  it('prefers --url over DSH_MCP_SERVER_PRO_URL when both are given', async () => {
     // The env value is a reserved, never-bound port: if it were picked instead
     // of the flag, the run would fail rather than succeed.
-    const { code, stderr } = await runSmoke(['--url', url], { DSH_AS_MCP_URL: 'http://127.0.0.1:1/mcp' })
+    const { code, stderr } = await runSmoke(['--url', url], { DSH_MCP_SERVER_PRO_URL: 'http://127.0.0.1:1/mcp' })
     expect(stderr).toBe(`endpoint: ${url} (arg)\n`)
     expect(code).toBe(0)
   })
@@ -93,7 +93,7 @@ describe('scripts/smoke.mjs', { timeout: 30_000, retry: 1 }, () => {
   })
 
   it('fails loudly on a wrong token instead of reporting success', async () => {
-    const { code, stdout } = await runSmoke(['--url', url], { DSH_AS_MCP_TOKEN: 'wrong-token' })
+    const { code, stdout } = await runSmoke(['--url', url], { DSH_MCP_SERVER_PRO_TOKEN: 'wrong-token' })
     expect(code).toBe(1)
     expect(stdout).toContain('401')
     expect(stdout).not.toContain('OK —')
@@ -101,7 +101,7 @@ describe('scripts/smoke.mjs', { timeout: 30_000, retry: 1 }, () => {
 
   it('refuses to run when no token can be found', async () => {
     const { code, stdout } = await runSmoke(['--url', url], {
-      DSH_AS_MCP_TOKEN: '',
+      DSH_MCP_SERVER_PRO_TOKEN: '',
       DSH_HOME: '/nonexistent-dsh-home-for-smoke',
     })
     expect(code).toBe(1)
@@ -128,9 +128,9 @@ describe('scripts/smoke.mjs', { timeout: 30_000, retry: 1 }, () => {
   })
 
   it('describes itself on --help without touching the network', async () => {
-    const { code, stdout } = await runSmoke(['--help'], { DSH_AS_MCP_URL: 'http://127.0.0.1:1/mcp' })
+    const { code, stdout } = await runSmoke(['--help'], { DSH_MCP_SERVER_PRO_URL: 'http://127.0.0.1:1/mcp' })
     expect(code).toBe(0)
-    expect(stdout).toContain('Smoke-test a running dsh-as-mcp-server endpoint')
+    expect(stdout).toContain('Smoke-test a running dsh-mcp-server-pro endpoint')
   })
 })
 

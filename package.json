@@ -1,16 +1,16 @@
 {
-  "name": "dsh-as-mcp-server",
+  "name": "@huolinggen/dsh-mcp-server-pro",
   "version": "0.63.0",
-  "description": "dsh-as-mcp-server — expose a running DeepSeek Harness (DSH) instance as an MCP server. Create and manage workspaces and sessions, isolate sessions in Git worktrees, drive DSH agents, edit files, run foreground and background commands, manage session lifecycle and durable goals, inspect token usage and cost, browse skills and live agents, route human approvals, and receive live session and job updates over MCP push transports.",
+  "description": "Run the complete DeepSeek Harness (DSH) Agent as a standards-based MCP server for external MCP clients.",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/xiseliuli/dsh-as-mcp.git"
+    "url": "git+https://github.com/huolinggen/dsh-mcp-server-pro.git"
   },
-  "homepage": "https://github.com/xiseliuli/dsh-as-mcp#readme",
+  "homepage": "https://github.com/huolinggen/dsh-mcp-server-pro#readme",
   "bugs": {
-    "url": "https://github.com/xiseliuli/dsh-as-mcp/issues"
+    "url": "https://github.com/huolinggen/dsh-mcp-server-pro/issues"
   },
   "keywords": [
     "dsh-plugin",
@@ -19,7 +19,8 @@
     "mcp",
     "model-context-protocol",
     "cordis-plugin",
-    "bundle"
+    "bundle",
+    "mcp-server"
   ],
   "engines": {
     "node": "^22.19.0 || >=24.0.0"
@@ -40,7 +41,7 @@
     }
   },
   "bin": {
-    "dsh-as-mcp-server": "bin/mcp-stdio.mjs"
+    "dsh-mcp-server-pro": "bin/mcp-stdio.mjs"
   },
   "files": [
     "lib",
@@ -53,7 +54,9 @@
     "README.zh.md",
     "LICENSE",
     "icon.png",
-    "locale"
+    "locale",
+    "CONTRIBUTOR_LICENSE_AGREEMENT.md",
+    "CONTRIBUTING.md"
   ],
   "dsh": {
     "bundle": {

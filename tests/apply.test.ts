@@ -168,8 +168,8 @@ afterEach(async () => {
 })
 
 describe('plugin metadata', () => {
-  it('is named dsh-as-mcp-server and requires no injected service', () => {
-    expect(name).toBe('dsh-as-mcp-server')
+  it('is named dsh-mcp-server-pro and requires no injected service', () => {
+    expect(name).toBe('dsh-mcp-server-pro')
     // The whole capability-gating design rests on this: the loader must mount
     // the plugin even where no session, fs, or web service exists.
     expect(inject).toEqual([])

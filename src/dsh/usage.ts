@@ -37,7 +37,7 @@
  * bucket. So the billable total is the sum of the four buckets, and that is what
  * {@link UsageTotals.totalTokens} reports.
  *
- * @module dsh-as-mcp/dsh/usage
+ * @module dsh-mcp-server-pro/dsh/usage
  */
 
 import type { DshSessionEvent, DshTokenUsage, DshTokenUsageProjection } from './types.js'

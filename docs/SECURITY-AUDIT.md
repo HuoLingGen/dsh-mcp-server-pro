@@ -73,7 +73,7 @@ here so the statuses above stay readable as history:
   to read or write through a non-regular file at the token path (symlink attacks net an
   ephemeral token and an untouched target); a pinned token shorter than 16 characters draws a
   boot-time warning; a non-loopback `http.host` draws a warning at bind time; the stdio bridge
-  refuses to send a file-derived token to a non-loopback endpoint unless `DSH_AS_MCP_TOKEN` is
+  refuses to send a file-derived token to a non-loopback endpoint unless `DSH_MCP_SERVER_PRO_TOKEN` is
   set explicitly.
 - **From the same review:** `file_write`'s `createDirectories: false` is now enforced (the seam
   always created parents, so the flag was a silent no-op behind a misleading schema description);
@@ -167,7 +167,7 @@ host whose *name* was crafted to look local.
 
 **Exploit path.** No bug in DSH is needed, and no elevated access:
 
-1. The operator is given, or copies, a client config whose `DSH_AS_MCP_URL` is
+1. The operator is given, or copies, a client config whose `DSH_MCP_SERVER_PRO_URL` is
    `http://127.0.0.1.attacker.example:8790/mcp`. It reads as a loopback address, and the "127.0.0.1"
    prefix is exactly what makes it convincing.
 2. The bridge reads `$DSH_HOME/dsh-as-mcp/token`, classifies the target as loopback, and sends the
@@ -484,7 +484,7 @@ argument as F2), but it means the `allow` policy should be read as covering this
 - **No rate limiting or lockout on failed authentication.** Cheap and non-reflective, and a generated
   43-character base64url token is not guessable, so this only matters for pinned low-entropy tokens.
 - **The stdio bridge will send the persisted token to any configured URL.** `bin/mcp-stdio.mjs:47-48`
-  takes `DSH_AS_MCP_URL` verbatim and, when `DSH_AS_MCP_TOKEN` is unset, reads the loopback token file;
+  takes `DSH_MCP_SERVER_PRO_URL` verbatim and, when `DSH_MCP_SERVER_PRO_TOKEN` is unset, reads the loopback token file;
   `:92` attaches it. A copied or generated MCP client config with an off-host URL silently exfiltrates
   the token. Refuse a non-loopback URL when the token came from the file (require the env var to be set
   explicitly for a remote endpoint).

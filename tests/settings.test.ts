@@ -202,9 +202,9 @@ describe('plainConfig', () => {
 describe('SETTINGS_NAMESPACE', () => {
   it('is the bare package name, which is the Loader row id and the form key', () => {
     // `SettingsForms.describe()` keys a form by `entry.options.id`, and the row
-    // this plugin ships is inserted as `- id: dsh-as-mcp-server`. A namespace that
+    // this plugin ships is inserted as `- id: dsh-mcp-server-pro`. A namespace that
     // disagreed with the row id would produce a form nobody could ever open.
-    expect(SETTINGS_NAMESPACE).toBe('dsh-as-mcp-server')
+    expect(SETTINGS_NAMESPACE).toBe('dsh-mcp-server-pro')
   })
 })
 

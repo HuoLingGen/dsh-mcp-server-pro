@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Boot a throwaway harness with dsh-as-mcp-server 0.52.80 and run live-checks + acceptance.
+# Boot a throwaway harness with dsh-mcp-server-pro 0.52.80 and run live-checks + acceptance.
 # Throwaway DSH_HOME: the checks create real sessions, and they should not land in the
 # operator's store. Credentials are copied (0600) so real model turns work.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(node -e 'console.log(require("./package.json").version)' 2>/dev/null || node -e 'console.log(require("'"$REPO"'/package.json").version)')"
-TARBALL="/tmp/dsh-as-mcp-server-${VERSION}.tgz"
+TARBALL="/tmp/dsh-mcp-server-pro-${VERSION}.tgz"
 RUNTIME="/Applications/DeepSeek Harness.app/Contents/Resources/runtime"
 WORK="$(mktemp -d /tmp/live-sweep-XXXXXX)"
 export ACCEPTANCE_HOME="$WORK/dsh-home"
@@ -38,7 +38,7 @@ echo "work=$WORK plugin=$PLUGIN_PORT web=$WEB_PORT version=$VERSION"
 "$RUNTIME/cli/bin/dsh" plugin --profile "$PROFILE" add "$TARBALL" >/dev/null
 
 cat > "$ACCEPTANCE_HOME/profiles/$PROFILE/cordis.patch.yml" <<EOF
-- id: dsh-as-mcp-server
+- id: dsh-mcp-server-pro
   config:
     http: { enabled: true, host: 127.0.0.1, port: ${PLUGIN_PORT}, path: /mcp, mountOnWebServer: false }
     tools: { workspace: true, session: true, files: true, shell: true, agentTools: true, usage: true }

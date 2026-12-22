@@ -12,7 +12,7 @@
  * panel touches — if a member is not needed to render or write a field, it is
  * not declared, so there is nothing to drift silently.
  *
- * @module dsh-as-mcp/client/contract
+ * @module dsh-mcp-server-pro/client/contract
  */
 
 /** One redacted secret slot. `set` is all the host ever tells us. */

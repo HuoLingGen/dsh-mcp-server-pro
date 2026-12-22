@@ -346,7 +346,7 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
       }],
     ])
   } catch (error) {
-    ctx.logger?.warn?.('[dsh-as-mcp-server/trace] cannot append tool-call trace; executing without trace: %s', String(error))
+    ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] cannot append tool-call trace; executing without trace: %s', String(error))
     return next()
   }
 
@@ -368,7 +368,7 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
         ...(result?.meta === undefined ? {} : { meta: result.meta }),
       }, { surfaceOp: 'append' }]])
     } catch (error) {
-      ctx.logger?.warn?.('[dsh-as-mcp-server/trace] tool ran but its result trace could not be appended: %s', String(error))
+      ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] tool ran but its result trace could not be appended: %s', String(error))
     }
     return result
   } catch (error) {
@@ -388,7 +388,7 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
         error: { name: error?.name ?? 'Error', code: details.code, reason: details.message },
       }, { surfaceOp: 'append' }]])
     } catch (traceError) {
-      ctx.logger?.warn?.('[dsh-as-mcp-server/trace] failed tool result could not be traced: %s', String(traceError))
+      ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] failed tool result could not be traced: %s', String(traceError))
     }
     throw error
   }
@@ -404,7 +404,7 @@ function errorDetails(error) {
 
 export function installTrace(ctx, getConfig) {
   if (!ctx.tools || !ctx.sessionQuery) {
-    ctx.logger?.warn?.('[dsh-as-mcp-server/trace] tools or sessionQuery service unavailable; plugin remains inactive')
+    ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] tools or sessionQuery service unavailable; plugin remains inactive')
     return () => {}
   }
 
@@ -433,7 +433,7 @@ export function installTrace(ctx, getConfig) {
           })
         } catch (error) {
           if (!enteredMaintenance) {
-            ctx.logger?.debug?.('[dsh-as-mcp-server/trace] maintenance unavailable; executing without trace: %s', String(error))
+            ctx.logger?.debug?.('[dsh-mcp-server-pro/trace] maintenance unavailable; executing without trace: %s', String(error))
             return next()
           }
           throw error

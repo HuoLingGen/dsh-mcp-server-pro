@@ -195,7 +195,7 @@ async function buildClient({ minify }) {
       'import.meta.env.MODE': JSON.stringify(process.env.NODE_ENV ?? 'production'),
       'import.meta.env': JSON.stringify({ MODE: process.env.NODE_ENV ?? 'production' }),
       // The panel pins this version in the Claude Code stdio snippet; the status route does not carry one.
-      __DSH_AS_MCP_VERSION__: JSON.stringify(typeof manifest.version === 'string' ? manifest.version : ''),
+      __DSH_MCP_SERVER_PRO_VERSION__: JSON.stringify(typeof manifest.version === 'string' ? manifest.version : ''),
     },
     plugins: [cssInlinePlugin(id)],
     banner: {
@@ -212,7 +212,7 @@ async function buildClient({ minify }) {
   })
 
   for (const warning of result.warnings) {
-    process.stdout.write(`[dsh-as-mcp-server] esbuild: ${warning.text}\n`)
+    process.stdout.write(`[dsh-mcp-server-pro] esbuild: ${warning.text}\n`)
   }
   return { id, entry, externals }
 }
@@ -286,11 +286,11 @@ async function main() {
 
   const bytes = readFileSync(join(PACKAGE_ROOT, OUT_FILE))
   const where = entry.slice(PACKAGE_ROOT.length + 1)
-  process.stdout.write(`[dsh-as-mcp-server] client bundle ${OUT_FILE}  ${bytes.length} bytes (gzip ~${Math.round(bytes.length / 3)}) from ${where}\n`)
-  process.stdout.write(`[dsh-as-mcp-server] externals: ${externals.length} platform words, rest inlined\n`)
+  process.stdout.write(`[dsh-mcp-server-pro] client bundle ${OUT_FILE}  ${bytes.length} bytes (gzip ~${Math.round(bytes.length / 3)}) from ${where}\n`)
+  process.stdout.write(`[dsh-mcp-server-pro] externals: ${externals.length} platform words, rest inlined\n`)
 
   const problems = [...validateArtifact(id), ...validateExternals(id, externals, manifest)]
-  for (const problem of problems) process.stdout.write(`[dsh-as-mcp-server] WARN ${problem}\n`)
+  for (const problem of problems) process.stdout.write(`[dsh-mcp-server-pro] WARN ${problem}\n`)
 
   if (checkOnly && problems.length > 0) {
     process.exitCode = 1
@@ -298,17 +298,17 @@ async function main() {
   }
   if (!manifest.dsh?.client) {
     process.stdout.write(
-      '[dsh-as-mcp-server] NOTE package.json declares no dsh.client — the shell will not load this bundle yet.\n'
+      '[dsh-mcp-server-pro] NOTE package.json declares no dsh.client — the shell will not load this bundle yet.\n'
       + '          Add:  "dsh": { "client": { "platform": "web" } }\n'
       + '                "exports": { "./client": "./lib/client.js" }\n',
     )
   }
   if (!existsSync(join(PACKAGE_ROOT, 'lib', 'client.js.map'))) {
-    process.stdout.write('[dsh-as-mcp-server] WARN lib/client.js.map missing; browser stack frames will not map to source\n')
+    process.stdout.write('[dsh-mcp-server-pro] WARN lib/client.js.map missing; browser stack frames will not map to source\n')
   }
 }
 
 main().catch((error) => {
-  process.stderr.write(`[dsh-as-mcp-server] client build failed: ${error instanceof Error ? error.message : String(error)}\n`)
+  process.stderr.write(`[dsh-mcp-server-pro] client build failed: ${error instanceof Error ? error.message : String(error)}\n`)
   process.exit(1)
 })

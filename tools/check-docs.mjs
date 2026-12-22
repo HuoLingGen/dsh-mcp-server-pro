@@ -254,9 +254,9 @@ const sampleExpectations = [
 ]
 for (const readmePath of ['README.md', 'README.zh.md']) {
   const sampleMatch = [...read(readmePath).matchAll(/```yaml\r?\n([\s\S]*?)```/g)]
-    .find((match) => match[1].startsWith('- id: dsh-as-mcp-server'))
+    .find((match) => match[1].startsWith('- id: dsh-mcp-server-pro'))
   if (sampleMatch === undefined) {
-    problems.push(`${readmePath} has no yaml configuration sample beginning with "- id: dsh-as-mcp-server"`)
+    problems.push(`${readmePath} has no yaml configuration sample beginning with "- id: dsh-mcp-server-pro"`)
     continue
   }
   const sample = new Map()

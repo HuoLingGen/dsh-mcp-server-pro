@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * stdio ⇄ Streamable HTTP bridge for dsh-as-mcp.
+ * stdio ⇄ Streamable HTTP bridge for dsh-mcp-server-pro.
  *
  * The MCP endpoint lives inside the DSH host process, which has no stdio to
  * hand to a child. This bridge is the adapter for clients that only speak
@@ -17,20 +17,20 @@
  * or a GET answered with 404/405) disables it with one stderr note.
  *
  * Configuration (environment variables):
- *   DSH_AS_MCP_URL    endpoint URL, default http://127.0.0.1:8790/mcp
- *   DSH_AS_MCP_TOKEN  bearer token; when unset, read from
+ *   DSH_MCP_SERVER_PRO_URL    endpoint URL, default http://127.0.0.1:8790/mcp
+ *   DSH_MCP_SERVER_PRO_TOKEN  bearer token; when unset, read from
  *                     <DSH_HOME>/dsh-as-mcp/token
  *
- * Claude Code channel mode (`--channel`, or DSH_AS_MCP_CHANNEL=1): the bridge
+ * Claude Code channel mode (`--channel`, or DSH_MCP_SERVER_PRO_CHANNEL=1): the bridge
  * declares the `claude/channel` capability and writes one
  * `notifications/claude/channel` line whenever a DSH session's turn ends. It
  * negotiates the 2025-era revision upstream (the stateful leg), subscribes and
  * reads through its own `dsh-channel:<n>` requests whose replies never reach
  * stdout, and survives an unreachable or restarted DSH. See ./channel.mjs.
- *   --channel-scope=owned|all   or DSH_AS_MCP_CHANNEL_SCOPE (default owned)
+ *   --channel-scope=owned|all   or DSH_MCP_SERVER_PRO_CHANNEL_SCOPE (default owned)
  *
  * There are no dependencies on purpose: this file has to run from a bare
- * `npx dsh-as-mcp`, from a `link:` install, and from a tarball alike.
+ * `npx dsh-mcp-server-pro`, from a `link:` install, and from a tarball alike.
  */
 
 import { readFileSync } from 'node:fs'
@@ -46,6 +46,11 @@ import {
 } from './channel.mjs'
 
 const DEFAULT_URL = 'http://127.0.0.1:8790/mcp'
+
+/** Prefer the new namespace, but keep accepting the previous public env names. */
+function envValue(name, ...legacyNames) {
+  return [name, ...legacyNames].map((key) => process.env[key]?.trim()).find(Boolean) || ''
+}
 
 /** Resolve `$DSH_HOME`, mirroring the harness's own rule. */
 function resolveDshHome() {
@@ -68,12 +73,12 @@ function readPersistedToken() {
   }
 }
 
-const endpoint = process.env.DSH_AS_MCP_URL?.trim() || DEFAULT_URL
+const endpoint = envValue('DSH_MCP_SERVER_PRO_URL', 'DSH_MCP_SERVER_URL', 'DSH_AS_MCP_URL') || DEFAULT_URL
 // The distinction matters for the exfil guard below: a token handed over
 // explicitly was meant for the configured endpoint, one read from disk was
 // not necessarily.
-const tokenIsExplicit = Boolean(process.env.DSH_AS_MCP_TOKEN?.trim())
-const token = process.env.DSH_AS_MCP_TOKEN?.trim() || readPersistedToken()
+const tokenIsExplicit = Boolean(envValue('DSH_MCP_SERVER_PRO_TOKEN', 'DSH_MCP_SERVER_TOKEN', 'DSH_AS_MCP_TOKEN'))
+const token = envValue('DSH_MCP_SERVER_PRO_TOKEN', 'DSH_MCP_SERVER_TOKEN', 'DSH_AS_MCP_TOKEN') || readPersistedToken()
 
 /**
  * Whether a hostname names this machine.
@@ -117,9 +122,9 @@ function isLoopbackUrl(value) {
 }
 
 /** Channel mode: off unless asked for, and then every other branch below stays dormant. */
-const channelEnabled = process.argv.includes('--channel') || process.env.DSH_AS_MCP_CHANNEL?.trim() === '1'
+const channelEnabled = process.argv.includes('--channel') || envValue('DSH_MCP_SERVER_PRO_CHANNEL', 'DSH_MCP_SERVER_CHANNEL', 'DSH_AS_MCP_CHANNEL') === '1'
 const channelScopeFlag = process.argv.find((arg) => arg.startsWith('--channel-scope='))?.slice('--channel-scope='.length)
-const channelScopeRaw = (channelScopeFlag ?? process.env.DSH_AS_MCP_CHANNEL_SCOPE ?? 'owned').trim().toLowerCase()
+const channelScopeRaw = (channelScopeFlag ?? (envValue('DSH_MCP_SERVER_PRO_CHANNEL_SCOPE', 'DSH_MCP_SERVER_CHANNEL_SCOPE', 'DSH_AS_MCP_CHANNEL_SCOPE') || 'owned')).trim().toLowerCase()
 const channelScope = channelScopeRaw === 'all' ? 'all' : 'owned'
 
 /** MCP session id, when the server issues one. */
@@ -146,7 +151,7 @@ let pushConnected = false
 const pushWaiters = new Set()
 
 function log(message) {
-  process.stderr.write(`[dsh-as-mcp] ${message}\n`)
+  process.stderr.write(`[dsh-mcp-server-pro] ${message}\n`)
 }
 
 /** Parse one SSE body into its JSON-RPC payloads. */
@@ -593,7 +598,7 @@ function noteUpstreamFailure(error) {
     authFailure = `HTTP ${error.status}`
     log(
       `authentication failed (${authFailure}): the DSH endpoint rejected the bridge's bearer token; `
-      + 'check DSH_AS_MCP_TOKEN or the token file; retrying with backoff',
+      + 'check DSH_MCP_SERVER_PRO_TOKEN or the token file; retrying with backoff',
     )
     return
   }
@@ -660,7 +665,7 @@ function notReadyError(message) {
       message: authFailure === undefined
         ? 'DSH is not reachable yet; the bridge is retrying in the background. Try again shortly.'
         : `authentication failed (鉴权失败, ${authFailure}): DSH rejected the bridge's token; `
-          + 'check DSH_AS_MCP_TOKEN or the token file.',
+          + 'check DSH_MCP_SERVER_PRO_TOKEN or the token file.',
     },
   }
 }
@@ -691,7 +696,7 @@ function localInitializeResult() {
   return withChannel({
     protocolVersion: LEGACY_PROTOCOL_VERSION,
     capabilities: { tools: {}, resources: {} },
-    serverInfo: { name: 'dsh-as-mcp-server', version: packageVersion() },
+    serverInfo: { name: 'dsh-mcp-server-pro', version: packageVersion() },
   })
 }
 
@@ -855,24 +860,24 @@ async function handleLine(line) {
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   process.stdout.write(
-    'dsh-as-mcp-server — stdio ⇄ Streamable HTTP bridge\n\n'
+    'dsh-mcp-server-pro — stdio ⇄ Streamable HTTP bridge\n\n'
     + `Endpoint: ${endpoint}\n`
-    + `Token:    ${token ? 'set' : `NOT SET — run DSH once, or set DSH_AS_MCP_TOKEN (expected at ${tokenFilePath()})`}\n\n`
+    + `Token:    ${token ? 'set' : `NOT SET — run DSH once, or set DSH_MCP_SERVER_PRO_TOKEN (expected at ${tokenFilePath()})`}\n\n`
     + 'Environment:\n'
-    + '  DSH_AS_MCP_URL    endpoint URL\n'
-    + '  DSH_AS_MCP_TOKEN  bearer token\n'
+    + '  DSH_MCP_SERVER_PRO_URL    endpoint URL\n'
+    + '  DSH_MCP_SERVER_PRO_TOKEN  bearer token\n'
     + '  DSH_HOME          harness home used to locate the persisted token\n\n'
     + 'Claude Code channel mode (research preview):\n'
     + '  --channel                    declare claude/channel and push one notification per ended\n'
-    + '                               DSH session turn (or set DSH_AS_MCP_CHANNEL=1)\n'
+    + '                               DSH session turn (or set DSH_MCP_SERVER_PRO_CHANNEL=1)\n'
     + '  --channel-scope=owned|all    owned (default): only sessions dispatched through this bridge;\n'
-    + '                               all: every session except sub-agents (or DSH_AS_MCP_CHANNEL_SCOPE)\n',
+    + '                               all: every session except sub-agents (or DSH_MCP_SERVER_PRO_CHANNEL_SCOPE)\n',
   )
   process.exit(0)
 }
 
 if (!token) {
-  log(`no bearer token found; set DSH_AS_MCP_TOKEN or start DSH once so ${tokenFilePath()} exists`)
+  log(`no bearer token found; set DSH_MCP_SERVER_PRO_TOKEN or start DSH once so ${tokenFilePath()} exists`)
 }
 
 // The token file is a machine-local credential. A copied or generated client
@@ -882,7 +887,7 @@ if (!token) {
 if (token && !tokenIsExplicit && !isLoopbackUrl(endpoint)) {
   log(
     `refusing to send the persisted token (${tokenFilePath()}) to a non-loopback endpoint: ${endpoint}. `
-    + 'Set DSH_AS_MCP_TOKEN explicitly if this endpoint is meant to receive it.',
+    + 'Set DSH_MCP_SERVER_PRO_TOKEN explicitly if this endpoint is meant to receive it.',
   )
   process.exit(1)
 }

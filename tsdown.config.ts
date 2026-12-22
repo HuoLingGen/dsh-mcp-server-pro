@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown'
 
 export default defineConfig({
-  name: 'dsh-as-mcp-server',
+  name: 'dsh-mcp-server-pro',
   entry: { index: 'src/index.ts' },
   outDir: 'lib',
   format: 'esm',

@@ -4,31 +4,35 @@
        Two variants because the wordmark is dark navy, which vanishes on GitHub's
        dark theme. -->
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-dark.png">
-    <img src="https://raw.githubusercontent.com/xiseliuli/dsh-as-mcp/main/assets/logo-light.png" width="380" alt="dsh-as-mcp-server">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/huolinggen/dsh-mcp-server-pro/main/assets/logo-dark.png">
+    <img src="https://raw.githubusercontent.com/huolinggen/dsh-mcp-server-pro/main/assets/logo-light.png" width="380" alt="dsh-mcp-server-pro">
   </picture>
 </p>
 
 <p align="center">English | <a href="README.zh.md">中文</a></p>
 
 <p align="center">
-  <a href="https://github.com/xiseliuli/dsh-as-mcp/actions/workflows/ci.yml"><img src="https://github.com/xiseliuli/dsh-as-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/xiseliuli/dsh-as-mcp/releases"><img src="https://img.shields.io/github/v/release/xiseliuli/dsh-as-mcp?label=release&color=2f81f7" alt="Release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/xiseliuli/dsh-as-mcp?color=3fb950" alt="License: MIT"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/actions/workflows/ci.yml"><img src="https://github.com/huolinggen/dsh-mcp-server-pro/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/releases"><img src="https://img.shields.io/github/v/release/huolinggen/dsh-mcp-server-pro?label=release&color=2f81f7" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/huolinggen/dsh-mcp-server-pro?color=3fb950" alt="License: MIT"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" alt="TypeScript"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24-339933?logo=nodedotjs&logoColor=white" alt="Node"></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-server-8B5CF6" alt="MCP server"></a>
   <a href="https://github.com/topics/dsh-plugin"><img src="https://img.shields.io/badge/DSH-plugin-4B8BBE" alt="DSH plugin"></a>
 </p>
 
-**dsh-as-mcp-server** exposes a running **DeepSeek Harness (DSH)** instance as an **MCP server**, so any other agent — Claude
-Code, Codex, another DSH, a CI job, or your own script — can drive it: create workspaces,
+**dsh-mcp-server-pro** runs the complete **DeepSeek Harness (DSH) Agent** as an **MCP server**. Unlike MCP manager/client plugins that connect DSH to other MCP servers, this project lets other agents — Claude
+Code, Codex, another DSH, a CI job, or your own script — connect to DSH and invoke its capabilities: create workspaces,
 start sessions, hand the DSH agent a coding task, read and write files, run commands.
+
+**It can fully replace WebCodex's role as the remote connection, orchestration, and execution bridge to a local DSH Agent:** external AI assistants connect directly through the standard MCP protocol and invoke DSH's native capabilities, without relying on WebCodex as that intermediary. The Agent, tools, sessions, and permission model remain native to DSH.
 
 The endpoint runs *inside* the DSH host process, so a session created over MCP is a real
 DSH session. It appears live in the DSH UI, runs inside the DSH sandbox, and is subject to
 the same permission policy as anything you type yourself. Nothing about the agent is
 reimplemented.
+
+It also includes an optional OAuth 2.1 authorization server built on the OAuth 2.0 framework: resource metadata (RFC 9728), authorization-server discovery (RFC 8414), dynamic client registration, and authorization-code flow with PKCE S256.
 
 ## How it works
 
@@ -45,7 +49,7 @@ flowchart LR
 
   subgraph host["DSH host process"]
     direction TB
-    plugin["dsh-as-mcp-server<br/>(this plugin)"]
+    plugin["dsh-mcp-server-pro<br/>(this plugin)"]
     tools["workspace_* · session_*<br/>file_* · shell_* · dsh_tool_*"]
     services["the harness's own services<br/>workspace · session · fs · shell"]
     plugin --> tools --> services
@@ -64,15 +68,15 @@ package from.
 **From npm:**
 
 ```bash
-dsh plugin --profile <name> add dsh-as-mcp-server
+dsh plugin --profile <name> add @huolinggen/dsh-mcp-server-pro
 ```
 
-From a source checkout, the equivalent is `pnpm dsh plugin --profile <name> add dsh-as-mcp-server`.
+From a source checkout, the equivalent is `pnpm dsh plugin --profile <name> add @huolinggen/dsh-mcp-server-pro`.
 
 **From GitHub:**
 
 ```bash
-dsh plugin --profile <name> add github:xiseliuli/dsh-as-mcp
+dsh plugin --profile <name> add github:huolinggen/dsh-mcp-server-pro
 ```
 
 A git install fetches source, not the built `lib/`, so pnpm must run this package's `prepare`
@@ -90,11 +94,11 @@ releases. On a profile whose pnpm is ≥11.19.0 — DSH 0.2.1-rc.5 bundles 11.28
 
 ```yaml
 allowBuilds:
-  'dsh-as-mcp-server@git+https://github.com/xiseliuli/dsh-as-mcp.git': true
+  '@huolinggen/dsh-mcp-server-pro@git+https://github.com/huolinggen/dsh-mcp-server-pro.git': true
   esbuild: true
 ```
 
-A bare name (`dsh-as-mcp-server: true`) never approves a git-hosted artifact; pnpm matches on the
+A bare name (`@huolinggen/dsh-mcp-server-pro: true`) never approves a git-hosted artifact; pnpm matches on the
 identity, not the package name ([pnpm docs](https://pnpm.io/settings/build#allowbuilds)).
 
 On an older pnpm (11.0–11.18) only the exact key works, because approving a tarball-fetched
@@ -108,16 +112,16 @@ entry for you: on this failure path it writes nothing. On pnpm 10 the same decis
 `onlyBuiltDependencies`, not `allowBuilds`; trust the key pnpm prints.
 
 The approval is permission to run this package's build code on your machine at install time. If
-you pin a commit (`github:xiseliuli/dsh-as-mcp#<sha>`), the key must carry that commit; the
+you pin a commit (`github:huolinggen/dsh-mcp-server-pro#<sha>`), the key must carry that commit; the
 repository-URL key above approves any commit from this repository.
 
 **Without approving a build**, install a published artifact instead — both ship the built `lib/`
 and never run `prepare`:
 
 ```bash
-dsh plugin --profile <name> add dsh-as-mcp-server
+dsh plugin --profile <name> add @huolinggen/dsh-mcp-server-pro
 dsh plugin --profile <name> add \
-  https://github.com/xiseliuli/dsh-as-mcp/releases/download/v<version>/dsh-as-mcp-server-<version>.tgz
+  https://github.com/huolinggen/dsh-mcp-server-pro/releases/download/v<version>/dsh-mcp-server-pro-<version>.tgz
 ```
 
 Git installs also need DSH ≥ `0.1.5-rc.1` ([Compatibility](#compatibility)); an older runtime
@@ -127,7 +131,7 @@ refuses the plugin unless an exact-version exemption is granted with `dsh plugin
 
 ```bash
 pnpm pack
-dsh plugin --profile <name> add /abs/path/to/dsh-as-mcp-server-<version>.tgz
+dsh plugin --profile <name> add /abs/path/to/dsh-mcp-server-pro-<version>.tgz
 ```
 
 Reinstalling from the *same* tarball path silently keeps the previous build — see the warning
@@ -142,12 +146,12 @@ afterwards**: bundle patches are read at boot, not hot-reloaded.
 Confirm the layer composed:
 
 ```bash
-dsh --profile <name> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
+dsh --profile <name> --dump-config | grep -A 30 '# == dsh-mcp-server-pro'
 ```
 
 **For publishers:** tag the GitHub repository with the topic `dsh-plugin` — that is what plugin
 discovery keys on — and keep npm's `latest` dist-tag pointed at an exact, stable version (no
-prerelease, no range), since that is what `dsh plugin add dsh-as-mcp-server` resolves.
+prerelease, no range), since that is what `dsh plugin add @huolinggen/dsh-mcp-server-pro` resolves.
 
 ## Connect a client
 
@@ -158,13 +162,13 @@ Every request needs a bearer token. It is resolved in this order:
 3. otherwise generated and persisted there on first run, with mode `0600`.
 
 The on-disk directory deliberately keeps the legacy `dsh-as-mcp` name so upgrades preserve
-existing tokens and owned-session records. Do not rename it to `dsh-as-mcp-server`.
+existing tokens and owned-session records. Do not rename it to `dsh-mcp-server-pro`.
 
 The default endpoint is `http://127.0.0.1:8790/mcp`.
 
-### Optional OAuth 2.1
+### Optional OAuth 2.1 (OAuth 2.0 authorization framework)
 
-OAuth is **off by default**. Enable it in the settings panel under **OAuth authentication**, or set:
+The server includes a standards-based OAuth authorization capability for remote MCP clients. It implements the modern OAuth 2.1 profile of the OAuth 2.0 authorization framework, using authorization-code flow with PKCE S256. OAuth is **off by default**. Enable it in the settings panel under **OAuth authentication**, or set:
 
 ```yaml
 oauth:
@@ -209,22 +213,22 @@ endpoint over HTTP:
   "mcpServers": {
     "dsh": {
       "command": "npx",
-      "args": ["-y", "dsh-as-mcp-server"],
-      "env": { "DSH_AS_MCP_TOKEN": "<token>" }
+      "args": ["-y", "@huolinggen/dsh-mcp-server-pro"],
+      "env": { "DSH_MCP_SERVER_PRO_TOKEN": "<token>" }
     }
   }
 }
 ```
 
-`dsh-as-mcp-server --help` prints the endpoint and token state it will use. The bridge sends a token
-read from the token file to loopback endpoints only; pointing `DSH_AS_MCP_URL` off-host requires
-setting `DSH_AS_MCP_TOKEN` explicitly, so a copied client config cannot quietly exfiltrate the
+`dsh-mcp-server-pro --help` prints the endpoint and token state it will use. The bridge sends a token
+read from the token file to loopback endpoints only; pointing `DSH_MCP_SERVER_PRO_URL` off-host requires
+setting `DSH_MCP_SERVER_PRO_TOKEN` explicitly, so a copied client config cannot quietly exfiltrate the
 machine-local credential. "Loopback" means an exact match — `localhost`, `::1`, or a literal
 `127.x.x.x` address — so a name such as `127.0.0.1.example.com` is treated as the remote host it
 is. A scheme is optional: `127.0.0.1:8790/mcp` is accepted and understood.
 
 **Claude Code channel (research preview)** — the same bridge can wake Claude Code when a DSH session's
-turn ends. Pass `--channel` (or set `DSH_AS_MCP_CHANNEL=1`); the bridge declares the `claude/channel`
+turn ends. Pass `--channel` (or set `DSH_MCP_SERVER_PRO_CHANNEL=1`); the bridge declares the `claude/channel`
 capability and writes one `notifications/claude/channel` line per ended turn. Tool calls are forwarded
 unchanged, so the tool set is identical to the HTTP one. In `~/.claude.json`:
 
@@ -241,8 +245,8 @@ unchanged, so the tool set is identical to the HTTP one. In `~/.claude.json`:
 
 Then start Claude Code with `claude --dangerously-load-development-channels server:dsh`.
 
-- The token is read from `$DSH_HOME/dsh-as-mcp/token` by default; `DSH_AS_MCP_TOKEN` overrides it.
-- `--channel-scope=owned` (default; or `DSH_AS_MCP_CHANNEL_SCOPE`) notifies only for sessions dispatched
+- The token is read from `$DSH_HOME/dsh-as-mcp/token` by default; `DSH_MCP_SERVER_PRO_TOKEN` overrides it.
+- `--channel-scope=owned` (default; or `DSH_MCP_SERVER_PRO_CHANNEL_SCOPE`) notifies only for sessions dispatched
   through this bridge (`session_create`, `session_fork`, `session_prompt`, `session_command`); `all` notifies
   for every session except sub-agent sessions.
 - Claude Code only registers a channel over the **legacy** (2025-era) handshake, so the bridge rewrites the
@@ -567,7 +571,7 @@ the resource it was told about.
 
 **Security and scope.** Every request goes through the bearer check — the long-lived 2025 `GET`
 stream and session `DELETE` included — so there is no unauthenticated push path; a rejected
-request answers `401` with `WWW-Authenticate: Bearer realm="dsh-as-mcp"`. `session.scope:
+request answers `401` with `WWW-Authenticate: Bearer realm="dsh-mcp-server-pro"`. `session.scope:
 "owned"` gates notifications as well as reads: only a session this endpoint created or forked
 (the recorded owned ids) produces a frame, so the channel cannot be used to enumerate other
 sessions' ids. An owned session's own subagent sessions therefore produce no frames either —
@@ -802,7 +806,7 @@ draws a warning at boot, and a generated one is 43 characters of CSPRNG output.
   sent chunked answered `413` in 71 ms, and a valid chunked request still works). This
   is defence in depth: every tool that could carry a large payload already has its own
   cap.
-- A rejected request answers `401` with `WWW-Authenticate: Bearer realm="dsh-as-mcp"`, so a standard
+- A rejected request answers `401` with `WWW-Authenticate: Bearer realm="dsh-mcp-server-pro"`, so a standard
   MCP client can tell that presenting its configured token is the fix rather than reporting a dead
   endpoint. The realm is a fixed label; the token is never echoed.
 - The listener binds to `127.0.0.1` and every request is bearer-checked, including requests on
@@ -904,15 +908,15 @@ loaded modules, so editing `lib/` needs a restart regardless.
 ### If the app will not start afterwards
 
 Reset `~/.dsh/profiles/desktop/cordis.patch.yml` to `[]` and the plugin takes no part in startup.
-To remove it entirely: `cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server`.
+To remove it entirely: `cd ~/.dsh/profiles/desktop && pnpm remove dsh-mcp-server-pro`.
 
 ### 1. Pack it and install into the desktop profile
 
 ```bash
-cd /path/to/dsh-as-mcp && pnpm pack --pack-destination /tmp
+cd /path/to/dsh-mcp-server-pro && pnpm pack --pack-destination /tmp
 
 # raw pnpm, bypassing the CLI's reserved-profile guard
-cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-server-0.1.0.tgz
+cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-mcp-server-pro-0.1.0.tgz
 ```
 
 > **Reinstalling over an existing install: change the tarball path.**
@@ -922,17 +926,17 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-as-mcp-server-0.1.0.tgz
 > filename and the spec string changes with it:
 >
 > ```bash
-> TARBALL=/tmp/dsh-as-mcp-server-$(date +%s).tgz
-> cd /path/to/dsh-as-mcp && pnpm pack --pack-destination "$(dirname $TARBALL)"
-> mv /tmp/dsh-as-mcp-server-0.1.0.tgz "$TARBALL"
-> cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server && pnpm add "$TARBALL"
+> TARBALL=/tmp/dsh-mcp-server-pro-$(date +%s).tgz
+> cd /path/to/dsh-mcp-server-pro && pnpm pack --pack-destination "$(dirname $TARBALL)"
+> mv /tmp/dsh-mcp-server-pro-0.1.0.tgz "$TARBALL"
+> cd ~/.dsh/profiles/desktop && pnpm remove dsh-mcp-server-pro && pnpm add "$TARBALL"
 > ```
 >
 > Then confirm the bytes actually match, or you are testing the old build:
 >
 > ```bash
-> wc -c ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/lib/index.js \
->       /path/to/dsh-as-mcp/lib/index.js
+> wc -c ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/lib/index.js \
+>       /path/to/dsh-mcp-server-pro/lib/index.js
 > ```
 
 ### 2. Put the plugin row in the profile's own patch layer
@@ -941,8 +945,8 @@ Edit `~/.dsh/profiles/desktop/cordis.patch.yml` (replace the `[]`):
 
 ```yaml
 - insert:
-    - id: dsh-as-mcp-server
-      name: dsh-as-mcp-server
+    - id: dsh-mcp-server-pro
+      name: dsh-mcp-server-pro
       config:
         http:
           enabled: true
@@ -961,24 +965,24 @@ Edit `~/.dsh/profiles/desktop/cordis.patch.yml` (replace the `[]`):
 
 Then **restart DSH Desktop** to mount the plugin.
 
-> ⚠️ **Do not also add `dsh-as-mcp-server` to `dsh.profile.bundles`.** The bundle contributes its own
+> ⚠️ **Do not also add `dsh-mcp-server-pro` to `dsh.profile.bundles`.** The bundle contributes its own
 > row, so the composed result carries **two rows sharing one id** (`dsh --profile <name>
 > --dump-config` shows both). Use the patch layer or the bundle list, never both. Switch to the
 > bundle route via `dsh plugin add` when you want it to persist across restarts.
 >
 > This is worse than a duplicated row: **every write from the settings panel is refused**, with
-> `Configuration for "dsh-as-mcp-server" is overridden by a home patch or command-line overlay`. DSH's
+> `Configuration for "dsh-mcp-server-pro" is overridden by a home patch or command-line overlay`. DSH's
 > config editor validates an edit against the *first* composed row while the Loader applies the
 > *last*, so with two rows they never agree and nothing is ever persisted. The panel only says
 > `Write failed; the host state was re-read. Please retry.` — which reads like a transient
 > failure, not a composition mistake. If you are on the bundle route, delete the hand-written
-> `- insert:` row; if you are on the patch route, remove `dsh-as-mcp-server` from
+> `- insert:` row; if you are on the patch route, remove `dsh-mcp-server-pro` from
 > `dsh.profile.bundles`.
 
 ### 3. Smoke-test it
 
 ```bash
-node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs
+node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs
 ```
 
 It reads `<DSH_HOME>/dsh-as-mcp/token`, shakes hands, lists tools, calls `dsh_info` to report which
@@ -989,14 +993,14 @@ For one real round trip (temp workspace → session → hand the DSH agent a tas
 its tool calls, and the tokens it spent, then read the same total back through `session_usage`):
 
 ```bash
-node ~/.dsh/profiles/desktop/node_modules/dsh-as-mcp-server/scripts/smoke.mjs \
+node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs \
   --prompt "In the current workspace create hello.txt containing hi, then read it back to confirm"
 ```
 
 ### 4. Uninstall
 
 Reset `~/.dsh/profiles/desktop/cordis.patch.yml` to `[]` and restart, and the plugin no longer
-mounts. To remove it entirely: `cd ~/.dsh/profiles/desktop && pnpm remove dsh-as-mcp-server`.
+mounts. To remove it entirely: `cd ~/.dsh/profiles/desktop && pnpm remove dsh-mcp-server-pro`.
 
 ## Configuration
 
@@ -1006,8 +1010,8 @@ it — restate every key you still want. Unknown keys are rejected at boot with 
 key named, because a silently ignored typo means your override is not being applied.
 
 ```yaml
-- id: dsh-as-mcp-server
-  name: dsh-as-mcp-server
+- id: dsh-mcp-server-pro
+  name: dsh-mcp-server-pro
   config:
     http:
       enabled: true          # plugin-owned listener
@@ -1087,7 +1091,7 @@ once a second, not batched at the end) and cancellation notifications stop the t
 ## Settings panel
 
 Where the host mounts a settings service — DSH Desktop and `dsh web` both do — the plugin
-contributes an **MCP server** section to the settings panel. It edits the same `dsh-as-mcp-server`
+contributes an **MCP server** section to the settings panel. It edits the same `dsh-mcp-server-pro`
 namespace the configuration above fills, so the panel and the file are two views of one
 value, not two copies.
 
@@ -1100,7 +1104,7 @@ only while the host serves this entry's form, exactly like the settings section;
 Plugins page declares no such seat simply shows no cell, and the settings entry is unaffected.
 
 Below the HTTP client configuration, the panel also offers a copyable Claude Code **stdio · channel** configuration
-(`npx -y dsh-as-mcp-server@<version> --channel`) and its `claude --dangerously-load-development-channels server:dsh`
+(`npx -y @huolinggen/dsh-mcp-server-pro@<version> --channel`) and its `claude --dangerously-load-development-channels server:dsh`
 launch command; see *Claude Code channel* above.
 
 The panel includes a live Agent tool catalogue. Built-in tools and `local@...` plugin tools are labelled separately and each can be set to **Enabled**, **Default**, or **Blocked**. The catalogue is a union of currently live Agent scopes; a plugin tool appears after an Agent using its preset has registered it. `agentTools.includePluginTools` controls whether plugin tools are included. For each plugin tool, **Default** means neither list contains its name, so it inherits the live DSH Agent scope; **Enabled** adds it to `pluginAllow`; **Blocked** adds it to `pluginDeny`, which wins. Built-in tools use `agentTools.policy.blacklist`: `false` (the default) is allow-list mode, while `true` is block-list mode. Explicit deny still wins in both modes.
@@ -1320,7 +1324,7 @@ config validation — so the wire protocol, the bridge, and the loader contract 
 exercised rather than mocked.
 
 Two scripts run against a **live** endpoint, which is a different thing. Both resolve it the
-same way — the `--url`/`--token` flag wins, then `DSH_AS_MCP_URL`/`DSH_AS_MCP_TOKEN`, then the
+same way — the `--url`/`--token` flag wins, then `DSH_MCP_SERVER_PRO_URL`/`DSH_MCP_SERVER_PRO_TOKEN`, then the
 loopback default — and both print the endpoint they resolved and where it came from (`arg` /
 `env` / `default`) to stderr before sending anything, so a stray run cannot silently land on
 whatever DSH instance happens to be listening on the default port:
@@ -1440,47 +1444,38 @@ Two rules this codebase learned the hard way:
 
 ## Publishing (maintainers)
 
-**One-time setup**, once the GitHub repo exists:
+**Repository:** [huolinggen/dsh-mcp-server-pro](https://github.com/huolinggen/dsh-mcp-server-pro)
+**npm package:** @huolinggen/dsh-mcp-server-pro
 
-1. Replace every `xiseliuli/dsh-as-mcp` placeholder in this repo (package.json's `repository`,
-   `homepage`, and `bugs`, plus both READMEs) with the real `xiseliuli/dsh-as-mcp` — a single global
-   find-and-replace works, since every occurrence uses the identical spelling.
-2. Tag the repo with the topic plugin discovery keys on:
-   `gh repo edit xiseliuli/dsh-as-mcp --add-topic dsh-plugin`.
-3. Trusted Publishing cannot perform a package's *first* publish — npm requires the package to
-   already exist on the registry before a Trusted Publisher can be attached to it (the
-   [`npm trust` docs](https://docs.npmjs.com/cli/v11/commands/npm-trust/) state the prerequisite
-   outright: "Package must exist: The package you're configuring must already exist on the npm
-   registry."). So the first release has to go out by hand: `npm publish --access public` from a
-   checkout (or `npm login --auth-type=web` first, if you'd rather not touch a long-lived
-   credential at all). Only after that publish succeeds does the package have a Settings page to
-   configure.
-4. On npmjs.com, open the package → **Settings** → **Trusted Publisher**, and add a GitHub
-   Actions publisher with this repo's owner, repo name, and the exact workflow filename
-   `release.yml`. Every release after this one goes out through
-   `.github/workflows/release.yml`'s OIDC flow — no `NPM_TOKEN` involved.
+1. Create the new repository under the huolinggen GitHub account and push this project to it.
+2. Add the DSH plugin discovery topic: gh repo edit huolinggen/dsh-mcp-server-pro --add-topic dsh-plugin.
+3. The first npm publish must be performed manually after signing in to npm: npm login --auth-type=web, then npm publish --access public. npm requires the package to exist before a Trusted Publisher can be configured.
+4. On npmjs.com, open @huolinggen/dsh-mcp-server-pro → Settings → Trusted Publisher. Configure GitHub Actions with owner huolinggen, repository dsh-mcp-server-pro, and workflow filename release.yml. Then set the repository Actions variable NPM_PUBLISH=true. Subsequent tagged releases use GitHub Actions OIDC trusted publishing; no long-lived NPM_TOKEN is required.
 
 **Every release:**
 
-```bash
+~~~bash
 npm version patch   # or minor / major
 git push --follow-tags
-```
+~~~
 
-The pushed tag triggers `release.yml`, which verifies the tag matches `package.json`'s version,
-builds, tests, and publishes — under the `next` dist-tag instead of `latest` if the version is a
-prerelease.
+The pushed tag triggers release.yml, which verifies the tag against package.json, builds, tests, creates a GitHub Release, and publishes to next for prereleases or latest for stable versions.
 
-**After a release, verify it actually installs:**
+**After a release, verify installation:**
 
-```bash
-dsh plugin --profile <name> add dsh-as-mcp-server
-dsh --profile <name> --dump-config | grep -A 30 '# == dsh-as-mcp-server'
-```
+~~~bash
+dsh plugin --profile <name> add @huolinggen/dsh-mcp-server-pro
+dsh --profile <name> --dump-config | grep -A 30 '# == dsh-mcp-server-pro'
+~~~
 
-That is the same install/verify pair from "Install" above, run against the version that just
-shipped.
+## Contributing
+
+Contributions require agreement to the [Contributor License Agreement](CONTRIBUTOR_LICENSE_AGREEMENT.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution process and local checks.
 
 ## License
 
 MIT
+
+## Origin
+
+This project was originally based on [xiseliuli/dsh-as-mcp](https://github.com/xiseliuli/dsh-as-mcp). It has since undergone extensive changes, with a different development direction and priorities, and is maintained as an independent plugin under a separate repository.
