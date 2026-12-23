@@ -6,6 +6,10 @@ plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.63.4
+
+- **Align npm Trusted Publisher metadata.** Match `package.json`'s repository URL exactly to `HuoLingGen/dsh-mcp-server-pro` so npm can validate the GitHub Actions OIDC publisher. Update the documented pnpm `allowBuilds` source key to the same canonical repository URL. No runtime behavior changes.
+
 ## 0.63.3
 
 - **Complete OAuth authorization in embedded clients.** After consent, the authorization endpoint returns a no-store HTTP 200 success page that navigates to the registered callback with `window.location.replace`, with a manual continuation link as a fallback. The callback URL is safely serialized and the inline script is protected by a per-response CSP nonce.

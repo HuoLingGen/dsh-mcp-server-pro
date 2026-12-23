@@ -126,7 +126,7 @@ profile 的 `pnpm-workspace.yaml`（`~/.dsh/profiles/<名称>/pnpm-workspace.yam
 
 ```yaml
 allowBuilds:
-  '@huolinggen/dsh-mcp-server-pro@git+https://github.com/huolinggen/dsh-mcp-server-pro.git': true
+  '@huolinggen/dsh-mcp-server-pro@git+https://github.com/HuoLingGen/dsh-mcp-server-pro.git': true
   esbuild: true
 ```
 

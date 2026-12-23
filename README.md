@@ -91,7 +91,7 @@ releases. On a profile whose pnpm is ≥11.19.0 — DSH 0.2.1-rc.5 bundles 11.28
 
 ```yaml
 allowBuilds:
-  '@huolinggen/dsh-mcp-server-pro@git+https://github.com/huolinggen/dsh-mcp-server-pro.git': true
+  '@huolinggen/dsh-mcp-server-pro@git+https://github.com/HuoLingGen/dsh-mcp-server-pro.git': true
   esbuild: true
 ```
 

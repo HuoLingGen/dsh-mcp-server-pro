@@ -6,6 +6,10 @@ DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 - 两份文件的**版本标题必须完全一致**（集合与顺序），由 `tools/check-docs.mjs` 强制检查——发布时漏写中文条目会让检查失败，中文读者不会悄悄落后一个版本。
 - 版本号遵循 SemVer；项目仍是 pre-1.0，所以 minor 是功能，patch 是修复或文档。
 
+## 0.63.4
+
+- **修正 npm Trusted Publisher 仓库身份匹配**：将 `package.json` 的 repository URL 与 GitHub Trusted Publisher 配置中的 `HuoLingGen/dsh-mcp-server-pro` 完全对齐，并同步 README 中 pnpm `allowBuilds` 的来源键。本版本仅修正发布元数据与文档，不改变运行时行为。
+
 ## 0.63.3
 
 - **修复嵌入式客户端的 OAuth 授权跳转**：用户批准后，授权端点返回禁止缓存的 HTTP 200 成功页面，通过 `window.location.replace` 跳转到客户端回调地址；同时提供手动继续链接作为备用。回调地址经过安全序列化，内联脚本使用独立 CSP nonce。
