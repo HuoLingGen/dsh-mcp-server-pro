@@ -39,9 +39,8 @@ describe('cordis.patch.yml', () => {
   it('is a patch list whose single row targets this package', async () => {
     const rows = await readPatchRows()
     expect(rows).toHaveLength(1)
-    // `name` must be the bare package name: pnpm resolves it from the profile
-    // directory, and a subpath would have to exist as a real file there.
-    expect(rows[0]?.name).toBe('dsh-mcp-server-pro')
+    // `name` must match the scoped package specifier in dsh.profile.bundles.
+    expect(rows[0]?.name).toBe('@huolinggen/dsh-mcp-server-pro')
     expect(rows[0]?.id).toBe('dsh-mcp-server-pro')
   })
 

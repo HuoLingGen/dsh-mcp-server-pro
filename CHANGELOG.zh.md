@@ -1,11 +1,14 @@
 # 更新日志（中文摘要）
 
-`dsh-as-mcp` 每个版本的中文摘要，最新在前。
+DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 
 - 这是**摘要**，不是全文翻译：实现细节、实测数字、设计取舍和完整条目以英文的 [CHANGELOG.md](./CHANGELOG.md) 为准，英文版是权威记录。
 - 两份文件的**版本标题必须完全一致**（集合与顺序），由 `tools/check-docs.mjs` 强制检查——发布时漏写中文条目会让检查失败，中文读者不会悄悄落后一个版本。
 - 版本号遵循 SemVer；项目仍是 pre-1.0，所以 minor 是功能，patch 是修复或文档。
 
+## 0.63.2
+
+- **统一插件显示名称并迁移 desktop profile 的 bundle 标识**：聊天侧边栏和设置页统一显示为 DSH MCP Server Pro；将 desktop profile 中原有配置覆盖项从已废弃的 dsh-as-mcp-server 标识迁移到 dsh-mcp-server-pro，保留原端点设置与工具权限策略。
 ## 0.63.1
 
 - **MCP 管理入口迁移到主聊天界面左侧菜单**：新增 `sidebar.panellist` 菜单项及配套的 `main` 面板，替代原先独立的设置页入口。主聊天面板与插件管理页面中的配置单元共用同一 Store 和配置界面。

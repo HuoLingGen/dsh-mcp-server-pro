@@ -15,7 +15,8 @@ export const CLIENT_ID = 'dsh-mcp-server-pro'
 
 /** Panel stylesheet. */
 export const CSS = `
-.dshmcp{display:flex;flex-direction:column;gap:20px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}
+.dshmcp{box-sizing:border-box;height:100%;min-height:0;min-width:0;width:100%;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;gap:20px;padding:28px clamp(24px,4vw,48px) 48px;overflow-x:hidden;overflow-y:auto;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}
+.dshmcp>*{box-sizing:border-box;width:100%;min-width:0}
 .dshmcp_heading{margin:0;font-size:15px;line-height:22px;font-weight:600}
 .dshmcp_intro{margin:0;color:var(--dsw-alias-label-secondary)}
 .dshmcp_group{display:flex;flex-direction:column;gap:10px}

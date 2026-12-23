@@ -1,11 +1,11 @@
 # dsh-mcp-server-pro — bundle patch layer.
 #
-# Adding `dsh-mcp-server-pro` to a profile's `dsh.profile.bundles` applies this layer
+# Adding `@huolinggen/dsh-mcp-server-pro` to a profile's `dsh.profile.bundles` applies this layer
 # automatically; nothing here has to be hand-written by the user.
 #
-# `name` is the BARE package name on purpose: pnpm resolves it from the profile
-# directory, and any subpath would have to exist as a real file in the profile's
-# node_modules.
+# `name` must match the package specifier in `dsh.profile.bundles` exactly,
+# including an npm scope such as `@huolinggen/`. The Loader resolves that package
+# from the profile's node_modules directory.
 #
 # Every key below is optional. The defaults shipped here are the ones the
 # plugin's own schema would apply anyway; they are spelled out so users can see
@@ -17,10 +17,10 @@
 # editor refuses to write a configuration whose id composes twice (it compares
 # the edit against the *first* composed row, while the Loader applies the last),
 # and the only symptom is a panel that reports every write as failed. Listing
-# `dsh-mcp-server-pro` in `dsh.profile.bundles` is the whole install.
+# `@huolinggen/dsh-mcp-server-pro` in `dsh.profile.bundles` is the whole install.
 - insert:
     - id: dsh-mcp-server-pro
-      name: dsh-mcp-server-pro
+      name: '@huolinggen/dsh-mcp-server-pro'
       config:
         http:
           # Serve the Streamable HTTP endpoint from a listener this plugin owns.

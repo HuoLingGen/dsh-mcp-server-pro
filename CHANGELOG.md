@@ -1,11 +1,14 @@
 # Changelog
 
-All notable changes to `dsh-as-mcp`, newest first. Versions follow SemVer; the
+All notable changes to DSH MCP Server Pro, newest first. Versions follow SemVer; the
 plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.63.2
+
+- **Align the visible plugin name and desktop bundle identity.** The chat sidebar and settings page now consistently display DSH MCP Server Pro; the desktop profile's existing configuration override is migrated from the retired dsh-as-mcp-server identity to dsh-mcp-server-pro, preserving its endpoint and tool policy.
 ## 0.63.1
 
 - **Move the MCP management entry into the main chat sidebar.** Adds a `sidebar.panellist` item and its matching `main` panel, replacing the dedicated settings-page entry. The main panel and Plugins-page configuration cell share the same store and configuration surface.
