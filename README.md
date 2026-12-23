@@ -1,19 +1,16 @@
-<p align="center">
-  <!-- Absolute URLs on purpose: npm renders the README from the tarball and does
-       not resolve relative image paths, so a relative src shows up broken there.
-       Two variants because the wordmark is dark navy, which vanishes on GitHub's
-       dark theme. -->
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/huolinggen/dsh-mcp-server-pro/main/assets/logo-dark.png">
-    <img src="https://raw.githubusercontent.com/huolinggen/dsh-mcp-server-pro/main/assets/logo-light.png" width="380" alt="dsh-mcp-server-pro">
-  </picture>
-</p>
+<h1 align="center"><strong>DSH-MCP-Server-Pro</strong></h1>
 
 <p align="center">English | <a href="README.zh.md">中文</a></p>
 
 <p align="center">
   <a href="https://github.com/huolinggen/dsh-mcp-server-pro/actions/workflows/ci.yml"><img src="https://github.com/huolinggen/dsh-mcp-server-pro/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/stargazers"><img src="https://img.shields.io/github/stars/huolinggen/dsh-mcp-server-pro?style=flat" alt="GitHub stars"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/network/members"><img src="https://img.shields.io/github/forks/huolinggen/dsh-mcp-server-pro?style=flat" alt="GitHub forks"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/issues"><img src="https://img.shields.io/github/issues/huolinggen/dsh-mcp-server-pro?style=flat" alt="GitHub issues"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/commits/main"><img src="https://img.shields.io/github/last-commit/huolinggen/dsh-mcp-server-pro?style=flat" alt="Last commit"></a>
   <a href="https://github.com/huolinggen/dsh-mcp-server-pro/releases"><img src="https://img.shields.io/github/v/release/huolinggen/dsh-mcp-server-pro?label=release&color=2f81f7" alt="Release"></a>
+  <a href="https://www.npmjs.com/package/@huolinggen/dsh-mcp-server-pro"><img src="https://img.shields.io/npm/v/%40huolinggen%2Fdsh-mcp-server-pro?label=npm" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/@huolinggen/dsh-mcp-server-pro"><img src="https://img.shields.io/npm/dw/%40huolinggen%2Fdsh-mcp-server-pro?label=downloads%2Fweek" alt="npm weekly downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/huolinggen/dsh-mcp-server-pro?color=3fb950" alt="License: MIT"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" alt="TypeScript"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24-339933?logo=nodedotjs&logoColor=white" alt="Node"></a>
