@@ -23,6 +23,11 @@ export const CSS = `
 .dshmcp::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-label-tertiary)}
 .dshmcp_heading{margin:0;font-size:15px;line-height:22px;font-weight:600}
 .dshmcp_intro{margin:0;color:var(--dsw-alias-label-secondary)}
+.dshmcp_tabs{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:5px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}
+.dshmcp_tab{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:0 12px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer;white-space:nowrap}
+.dshmcp_tab:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dshmcp_tabActive{border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-weight:600}
+.dshmcp_tabCount{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-bg-l2,var(--dsw-alias-interactive-bg-hover));color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums}
 .dshmcp_group{display:flex;flex-direction:column;gap:10px}
 .dshmcp>div>.dshmcp_group,.dshmcp>.dshmcp_group{padding:16px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}
 .dshmcp_groupTitle{margin:0;font-size:13px;font-weight:600}
@@ -51,6 +56,8 @@ button.dshmcp_btn[disabled]{opacity:.5;cursor:default}
 .dshmcp_note{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:17px}
 @media (max-width:720px){
 .dshmcp{gap:16px;padding:18px 14px 28px}
+.dshmcp_tabs{gap:2px;overflow-x:auto;flex-wrap:nowrap}
+.dshmcp_tab{padding:0 9px}
 .dshmcp>div>.dshmcp_group,.dshmcp>.dshmcp_group{padding:13px;border-radius:10px}
 .dshmcp_row{gap:10px;padding:10px}
 .dshmcp_rowStack .dshmcp_control{flex-wrap:wrap}

@@ -640,6 +640,7 @@ function SkillBlacklistCatalog({
 
 export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const [activeTab, setActiveTab] = useState<'overview' | 'agentTools' | 'skills' | 'settings'>('overview')
   const [writeError, setWriteError] = useState(false)
   const [status, setStatus] = useState<EndpointStatus>()
   const [statusRead, setStatusRead] = useState(false)
@@ -739,7 +740,24 @@ export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
           could not observe. */}
       {!statusRead && <p className="dshmcp_note">{t('state.statusUnknown')}</p>}
 
-      {GROUPS.map((group) => (
+      <nav className="dshmcp_tabs" role="tablist" aria-label={t('tabs.label')}>
+        {(['overview', 'agentTools', 'skills', 'settings'] as const).map((tab) => (
+          <button
+            key={tab}
+            className={'dshmcp_tab' + (activeTab === tab ? ' dshmcp_tabActive' : '')}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            onClick={() => setActiveTab(tab)}
+          >
+            {t('tabs.' + tab)}
+            {tab === 'agentTools' && <span className="dshmcp_tabCount">{status?.agentToolCatalog?.tools?.length ?? 0}</span>}
+            {tab === 'skills' && <span className="dshmcp_tabCount">{status?.skillCatalog?.skills?.length ?? 0}</span>}
+          </button>
+        ))}
+      </nav>
+
+      {GROUPS.filter((group) => activeTab === 'agentTools' ? group.id === 'agentTools' : activeTab === 'skills' ? group.id === 'skills' : activeTab === 'settings' ? group.id !== 'agentTools' && group.id !== 'skills' : false).map((group) => (
         <div key={group.id}>
           <Group
             t={t}
@@ -869,6 +887,7 @@ export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
         </div>
       ))}
 
+      {activeTab === 'overview' && <>
       <section className="dshmcp_group">
         <h3 className="dshmcp_groupTitle">{t('group.auth.title')}</h3>
         <p className="dshmcp_groupDesc">{t('group.auth.description')}</p>
@@ -901,6 +920,7 @@ export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
       )}
 
       {url !== undefined && <StdioChannelConfig t={t} url={url} token={status?.token} />}
+      </>}
     </div>
   )
 }
