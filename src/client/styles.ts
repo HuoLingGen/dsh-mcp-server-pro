@@ -15,8 +15,11 @@ export const CLIENT_ID = 'dsh-mcp-server-pro'
 
 /** Panel stylesheet. */
 export const CSS = `
-.dshmcp{box-sizing:border-box;height:100%;min-height:0;min-width:0;width:100%;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;gap:20px;padding:28px clamp(24px,4vw,48px) 48px;overflow-x:hidden;overflow-y:auto;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}
-.dshmcp>*{box-sizing:border-box;width:100%;min-width:0}
+.dshmcp{box-sizing:border-box;width:100%;height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:24px;padding:28px clamp(24px,4vw,48px) 48px;overflow:auto;scrollbar-width:thin;scrollbar-gutter:stable;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}
+.dshmcp>*{box-sizing:border-box;width:100%;max-width:760px;min-width:0}
+.dshmcp::-webkit-scrollbar{width:8px;height:8px}
+.dshmcp::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:999px}
+.dshmcp::-webkit-scrollbar-track{background:transparent}
 .dshmcp_heading{margin:0;font-size:15px;line-height:22px;font-weight:600}
 .dshmcp_intro{margin:0;color:var(--dsw-alias-label-secondary)}
 .dshmcp_group{display:flex;flex-direction:column;gap:10px}
