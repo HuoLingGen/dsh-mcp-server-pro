@@ -275,7 +275,7 @@ export function testConfig(overrides: Partial<Config['tools']> = {}, port = 0): 
   return {
     http: { enabled: true, host: '127.0.0.1', port, path: '/mcp', mountOnWebServer: false },
     auth: { token: TOKEN },
-    oauth: { enabled: false, issuer: '' },
+    oauth: { enabled: false, issuer: '', adminPassword: '' },
     tools: { workspace: true, session: true, sessionPrompt: true, files: true, shell: false, agentTools: false, trace: true, usage: false, ...overrides },
     agentTools: { ...DEFAULT_AGENT_TOOLS, allow: [...DEFAULT_AGENT_TOOLS.allow], deny: [...DEFAULT_AGENT_TOOLS.deny], pluginAllow: [], pluginDeny: [] },
     skills: { default: 'allow', deny: [] },
@@ -309,8 +309,10 @@ export async function boot(
     error: null,
     tokenSource: 'test',
     token: TOKEN,
+    oauthAdminPassword: 'test-oauth-admin-password',
+    oauthAdminPasswordSource: 'test',
     settingsRegistered: false,
-    tokenFile: '/tmp/dsh-as-mcp/token',
+    tokenFile: '/tmp/dsh-mcp-server-pro/token',
     enabledToolGroups: ['workspace', 'session', 'files'],
     agentToolCatalog: { tools: [], agentsScanned: 0 },
   })

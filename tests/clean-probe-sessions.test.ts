@@ -31,7 +31,7 @@ const pluginPrompt = (text: string) => ({
   data: {
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: 'user', rpcId: 'dsh-as-mcp-6fa459ea-ee8a-4ad9-8f2d-1c2e2f6a0b31' },
+    source: { kind: 'user', rpcId: 'dsh-mcp-server-pro-6fa459ea-ee8a-4ad9-8f2d-1c2e2f6a0b31' },
   },
 })
 const injectedContext = (text: string) => ({
@@ -47,7 +47,7 @@ const toolResult = (text: string) => ({ type: 'tool/result', data: { text } })
  * 2026-11-03. Every fixture below includes them so "kept" is never an accident of
  * content being absent.
  */
-const CHECK_MARKERS = 'Reply with exactly: WINDOW DONE\n"rpcId":"dsh-as-mcp-\npadded title'
+const CHECK_MARKERS = 'Reply with exactly: WINDOW DONE\n"rpcId":"dsh-mcp-server-pro-\npadded title'
 
 /** Build one session directory with a v4 log and a lock file. */
 function session(home: string, key: string, id: string, events: unknown[], ageMinutes = 60): string {
@@ -270,7 +270,7 @@ describe('tools/clean-probe-sessions.mjs', { timeout: 30_000 }, () => {
     // `type: "user/message"` event counts as a prompt, never a substring.
     session(store, REAL_KEY, 'session-human', [
       humanPrompt('inspect the log'),
-      toolResult(`{"type":"user/message","data":{"source":{"kind":"user","rpcId":"dsh-as-mcp-x"}}}`),
+      toolResult(`{"type":"user/message","data":{"source":{"kind":"user","rpcId":"dsh-mcp-server-pro-x"}}}`),
     ])
     run(store, ['--yes'])
     expect(remaining(store, REAL_KEY)).toEqual(['session-human'])

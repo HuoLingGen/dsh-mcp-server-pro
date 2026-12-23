@@ -155,10 +155,10 @@ prerelease, no range), since that is what `dsh plugin add @huolinggen/dsh-mcp-se
 Every request needs a bearer token. It is resolved in this order:
 
 1. `auth.token` in the plugin config;
-2. `$DSH_HOME/dsh-as-mcp/token`;
+2. `$DSH_HOME/dsh-mcp-server-pro/token`;
 3. otherwise generated and persisted there on first run, with mode `0600`.
 
-The on-disk directory deliberately keeps the legacy `dsh-as-mcp` name so upgrades preserve
+The on-disk directory deliberately keeps the legacy `dsh-mcp-server-pro` name so upgrades preserve
 existing tokens and owned-session records. Do not rename it to `dsh-mcp-server-pro`.
 
 The default endpoint is `http://127.0.0.1:8790/mcp`.
@@ -175,9 +175,9 @@ oauth:
 
 `issuer` must be the public base origin (no path); public deployments require HTTPS. HTTP is accepted only for localhost/loopback development, and a loopback issuer requires a loopback listener. With the plugin listener, `http.port` must be fixed; `port: 0` is usable only when the DSH web-server mount is also enabled. The MCP endpoint must be reachable through the configured listener or the DSH web-server mount.
 
-The built-in authorization server implements MCP resource metadata (RFC 9728), authorization-server discovery (RFC 8414), dynamic client registration, authorization-code flow, PKCE S256 and resource-bound opaque bearer tokens. The browser consent page asks for the existing DSH endpoint token; it does not introduce another password. Client registrations are persisted under `$DSH_HOME/dsh-as-mcp/oauth-clients.json`; authorization codes and access tokens are held in memory. Access tokens expire after one hour, and restarting DSH requires clients to authorize again. No refresh-token flow, external identity provider, database, reverse proxy or tunnel is required.
+The built-in authorization server implements MCP resource metadata (RFC 9728), authorization-server discovery (RFC 8414), CIMD and DCR client registration, authorization-code flow, PKCE S256 and resource-bound opaque bearer tokens. The browser consent page uses an independent OAuth administrator password, separate from `auth.token`. When left empty, a 43-character random password is generated and persisted at `$DSH_HOME/dsh-mcp-server-pro/oauth-admin-password`; the settings panel provides a **Copy password** button to retrieve it. Manually configured passwords must be at least 12 characters. Client registrations are persisted under `$DSH_HOME/dsh-mcp-server-pro/oauth-clients.json`; authorization codes and access tokens are held in memory. Access tokens expire after one hour, and restarting DSH requires clients to authorize again.
 
-The fixed API key uses the existing `auth.token` setting and is sent as `Authorization: Bearer <API key>`. When it is empty, the generated DSH token is persisted and used. When OAuth is enabled, OAuth-issued bearer tokens and the static API key are both accepted; turning OAuth off disables discovery and invalidates OAuth access tokens without changing API-key authentication.
+The fixed API key uses the existing `auth.token` setting and is sent as `Authorization: Bearer <API key>` while OAuth is disabled. When it is empty, the generated DSH token is persisted and used. **When OAuth is enabled, the MCP endpoint accepts OAuth access tokens only; the fixed API key is rejected.** Turning OAuth off disables discovery and invalidates OAuth access tokens, restoring fixed API-key authentication.
 
 A client that cannot set a header may pass `?token=<token>` instead. Prefer the header: a
 credential in a URL is one your shell history, a reverse proxy's access log, or a browser's
@@ -242,7 +242,7 @@ unchanged, so the tool set is identical to the HTTP one. In `~/.claude.json`:
 
 Then start Claude Code with `claude --dangerously-load-development-channels server:dsh`.
 
-- The token is read from `$DSH_HOME/dsh-as-mcp/token` by default; `DSH_MCP_SERVER_PRO_TOKEN` overrides it.
+- The token is read from `$DSH_HOME/dsh-mcp-server-pro/token` by default; `DSH_MCP_SERVER_PRO_TOKEN` overrides it.
 - `--channel-scope=owned` (default; or `DSH_MCP_SERVER_PRO_CHANNEL_SCOPE`) notifies only for sessions dispatched
   through this bridge (`session_create`, `session_fork`, `session_prompt`, `session_command`); `all` notifies
   for every session except sub-agent sessions.
@@ -953,6 +953,7 @@ Edit `~/.dsh/profiles/desktop/cordis.patch.yml` (replace the `[]`):
         oauth:
           enabled: false
           issuer: ''
+          adminPassword: '' # empty generates a separate random password
         tools:
           workspace: true
           session: true
@@ -982,7 +983,7 @@ Then **restart DSH Desktop** to mount the plugin.
 node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs
 ```
 
-It reads `<DSH_HOME>/dsh-as-mcp/token`, shakes hands, lists tools, calls `dsh_info` to report which
+It reads `<DSH_HOME>/dsh-mcp-server-pro/token`, shakes hands, lists tools, calls `dsh_info` to report which
 harness services this profile actually mounted, then calls `workspace_list`. The last line is `OK`
 on success and the exit status is non-zero on failure.
 
@@ -1019,8 +1020,9 @@ key named, because a silently ignored typo means your override is not being appl
     oauth:
       enabled: false
       issuer: ''                 # public origin; HTTPS outside loopback
+      adminPassword: ''          # empty generates a separate random password
     auth:
-      # Leave `token` out entirely to use $DSH_HOME/dsh-as-mcp/token (generated on
+      # Leave `token` out entirely to use $DSH_HOME/dsh-mcp-server-pro/token (generated on
       # first run). Do not write `token: ''`: a present value, even empty, reads as
       # a pinned secret in the settings panel.
       # token: '<a long random secret>'
@@ -1031,7 +1033,7 @@ key named, because a silently ignored typo means your override is not being appl
       files: true
       shell: true
       agentTools: true       # dsh_tool_list / dsh_tool_call: direct Agent tools, no model turn
-      trace: true            # record external tool calls; register dsh_print_message
+      trace: true            # record external tool calls; register session_add_text_message
       usage: true            # session_usage + the usage blocks in session_prompt replies
     agentTools:
       allow: []              # built-in allow-list baseline
@@ -1069,7 +1071,7 @@ inside the token boundary, not a replacement for it: file, shell and agent-tool 
 by their own tool groups and the deployment's sandbox policy.
 
 Ownership is **durable**: created and forked session ids are remembered in
-`$DSH_HOME/dsh-as-mcp/owned.json` (0600, newest 1000 ids), so `owned` still covers them after a
+`$DSH_HOME/dsh-mcp-server-pro/owned.json` (0600, newest 1000 ids), so `owned` still covers them after a
 plugin reload or a DSH restart. A missing or corrupt record reads as "nothing is owned" — it can only
 hide sessions, never expose them — and the file is advisory rather than a security boundary: anything
 that can write it can already write the session store.
@@ -1108,7 +1110,7 @@ The panel includes a live Agent tool catalogue. Built-in tools and `local@...` p
 
 Skills have a separate default policy (`skills.default: allow | deny`) and a visual blacklist. The settings panel shows the host Skill catalogue, including blocked entries, so an operator can uncheck an item to restore it. This policy is endpoint-global rather than session-specific.
 
-The **Tool-call trace and message writing** switch controls the trace hook and the `local@dsh_print_message` Agent tool. Turning it off unregisters the message tool and stops writing external tool-call events. `session_prompt` is the mouth: it sends your natural-language instruction to DSH's own model to reason, plan, decide, use tools and formulate a reply. The reply is displayed in the DSH conversation and returned to the MCP caller when waiting for completion. `dsh_tool_call` is the hands and feet: the caller has already chosen the tool and arguments, so DSH executes through its normal permission and sandbox pipeline without asking the model to decide.
+The **Tool-call trace and message writing** switch controls the trace hook and the `local@session_add_text_message` Agent tool. Turning it off unregisters the message tool and stops writing external tool-call events. `session_prompt` is the mouth: it sends your natural-language instruction to DSH's own model to reason, plan, decide, use tools and formulate a reply. The reply is displayed in the DSH conversation and returned to the MCP caller when waiting for completion. `dsh_tool_call` is the hands and feet: the caller has already chosen the tool and arguments, so DSH executes through its normal permission and sandbox pipeline without asking the model to decide.
 
 Every change applies **live**:
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-const TRACE_MESSAGE_TOOL = 'dsh_print_message'
+const TRACE_MESSAGE_TOOL = 'session_add_text_message'
 const isTraceMessageTool = (name) => name === TRACE_MESSAGE_TOOL || name === `local@${TRACE_MESSAGE_TOOL}`
 const busyAgents = new WeakSet()
 const maintenanceQueues = new WeakMap()
@@ -270,7 +270,7 @@ function makeTraceMessageTool(ctx, getConfig) {
       render: (_args, value) => textBlock(value.message),
     },
     async execute(args, exec) {
-      if (!getConfig().tools.trace) throw new Error('dsh_print_message is disabled by the tools.trace setting.')
+      if (!getConfig().tools.trace) throw new Error('session_add_text_message is disabled by the tools.trace setting.')
       const agent = exec.agent
       if (!agent?.session || typeof agent.runMaintenance !== 'function') {
         throw new Error('This tool requires an active DSH Agent session context.')

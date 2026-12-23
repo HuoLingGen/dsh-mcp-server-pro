@@ -75,7 +75,7 @@ function pluginConfig(overrides: {
       mountOnWebServer: overrides.mountOnWebServer ?? false,
     },
     auth: { token: overrides.token ?? TOKEN },
-    oauth: overrides.oauth ?? { enabled: false, issuer: '' },
+    oauth: overrides.oauth ?? { enabled: false, issuer: '', adminPassword: '' },
     tools: { workspace: true, session: true, sessionPrompt: true, files: true, shell: true, agentTools: true, trace: true, usage: true, ...overrides.tools },
     agentTools: { ...DEFAULT_AGENT_TOOLS, allow: [...DEFAULT_AGENT_TOOLS.allow], deny: [...DEFAULT_AGENT_TOOLS.deny], pluginAllow: [], pluginDeny: [] },
     skills: { default: 'allow', deny: [] },
@@ -211,12 +211,12 @@ describe('apply() in a bare profile', () => {
 })
 
 describe('optional OAuth integration', () => {
-  it('serves discovery metadata, challenges unauthorized clients, and keeps the static token compatible', async () => {
+  it('serves discovery metadata and accepts only OAuth access tokens while OAuth is enabled', async () => {
     const port = await freePort()
     const issuer = `http://127.0.0.1:${port}`
     const { url } = await bootWithContext(() => pluginConfig({
       port,
-      oauth: { enabled: true, issuer },
+      oauth: { enabled: true, issuer, adminPassword: 'separate-oauth-admin-password' }
     }))
 
     const metadata = await fetch(`${issuer}/.well-known/oauth-protected-resource/mcp`)
@@ -262,7 +262,7 @@ describe('optional OAuth integration', () => {
       method: 'POST',
       redirect: 'manual',
       headers: { origin: issuer, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ nonce: nonce!, password: TOKEN, consent: 'yes' }),
+      body: new URLSearchParams({ nonce: nonce!, password: 'separate-oauth-admin-password', consent: 'yes' }),
     })
     expect(approval.status).toBe(302)
     const code = new URL(approval.headers.get('location')!).searchParams.get('code')!
@@ -292,7 +292,7 @@ describe('optional OAuth integration', () => {
     expect(oauthCall.status).toBe(200)
 
     const legacy = await rpc(url, { jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} })
-    expect(legacy.status).toBe(200)
+    expect(legacy.status).toBe(401)
   })
 })
 
@@ -322,7 +322,7 @@ describe('apply() with harness services present', () => {
     // returning undefined, so looking it up before creating it failed the whole
     // call with a raw ENOENT.
     const port = await freePort()
-    const root = await mkdtemp(join(tmpdir(), 'dsh-as-mcp-ws-'))
+    const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-server-pro-ws-'))
     const target = join(root, 'brand-new-project')
     const { url } = await bootWithContext((context) => {
       context.provide('workspaceRegistry', fakeWorkspaceRegistry())
@@ -344,7 +344,7 @@ describe('apply() with harness services present', () => {
     // `node:fs` — and it must still honour the deployment's policy rather than
     // quietly writing on an instance that has said it is read-only.
     const port = await freePort()
-    const root = await mkdtemp(join(tmpdir(), 'dsh-as-mcp-ws-ro-'))
+    const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-server-pro-ws-ro-'))
     const target = join(root, 'forbidden')
     const { url } = await bootWithContext((context) => {
       context.provide('workspaceRegistry', fakeWorkspaceRegistry())
@@ -359,7 +359,7 @@ describe('apply() with harness services present', () => {
 
   it('explains a missing directory instead of leaking a raw ENOENT', async () => {
     const port = await freePort()
-    const root = await mkdtemp(join(tmpdir(), 'dsh-as-mcp-ws-'))
+    const root = await mkdtemp(join(tmpdir(), 'dsh-mcp-server-pro-ws-'))
     const target = join(root, 'absent')
     const { url } = await bootWithContext((context) => {
       context.provide('workspaceRegistry', fakeWorkspaceRegistry())
@@ -390,7 +390,7 @@ describe('apply() with harness services present', () => {
       return pluginConfig({
         port,
         mountOnWebServer: true,
-        oauth: { enabled: true, issuer },
+        oauth: { enabled: true, issuer, adminPassword: 'separate-oauth-admin-password' }
       })
     })
     const deadline = Date.now() + 5_000
@@ -426,12 +426,12 @@ describe('apply() with harness services present', () => {
     expect(activePaths()).toEqual(['/mcp'])
 
     const live = liveConfig(root, config)
-    live.set({ ...config, oauth: { enabled: true, issuer } })
+    live.set({ ...config, oauth: { enabled: true, issuer, adminPassword: 'separate-oauth-admin-password' } })
     await until(() => activePaths().includes('/oauth/register'), 'OAuth routes mounted')
     expect(activePaths()).toContain('/.well-known/oauth-authorization-server')
     expect(activePaths()).toContain('/oauth/token')
 
-    live.set({ ...config, oauth: { enabled: false, issuer: '' } })
+    live.set({ ...config, oauth: { enabled: false, issuer: '', adminPassword: '' } })
     await until(() => activePaths().length === 1, 'OAuth routes unmounted')
     expect(activePaths()).toEqual(['/mcp'])
   })
@@ -492,7 +492,7 @@ describe('apply() with harness services present', () => {
           },
         },
       })
-      return pluginConfig({ port })
+      return pluginConfig({ port, oauth: { enabled: false, issuer: '', adminPassword: 'configured-oauth-admin-password' } })
     })
 
     const deadline = Date.now() + 5_000
@@ -530,6 +530,8 @@ describe('apply() with harness services present', () => {
     // `tokenFile` for a value the host already has. The test above pins the
     // other half — `dsh_info` still reports only the source.
     expect(payload.token).toBe(TOKEN)
+    expect(payload.oauthAdminPassword).toBe('configured-oauth-admin-password')
+    expect(payload.oauthAdminPasswordSource).toBe('config')
   })
 
   it('picks up the connection service when it arrives after the plugin', async () => {
@@ -748,7 +750,7 @@ describe('endpoint lifecycle', () => {
   })
 
   it('generates and persists a bearer token when none is configured', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'dsh-as-mcp-apply-'))
+    const home = await mkdtemp(join(tmpdir(), 'dsh-mcp-server-pro-apply-'))
     const previous = process.env.DSH_HOME
     process.env.DSH_HOME = home
     try {
@@ -756,7 +758,7 @@ describe('endpoint lifecycle', () => {
       contexts.push(root)
       apply(root, pluginConfig({ port: 0, token: '', enabled: false }))
 
-      const path = join(home, 'dsh-as-mcp', 'token')
+      const path = join(home, 'dsh-mcp-server-pro', 'token')
       const token = (await readFile(path, 'utf8')).trim()
       expect(token.length).toBeGreaterThan(20)
       // The token is a secret: the file must not be group- or world-readable.
@@ -842,14 +844,14 @@ describe('endpoint lifecycle', () => {
     // exactly what was *not* read. The endpoint is also unauthenticatable (the
     // token is per-process and only its fingerprint is logged), so silence here
     // leaves an operator with a 401 and no stated cause.
-    const home = await mkdtemp(join(tmpdir(), 'dsh-as-mcp-apply-'))
+    const home = await mkdtemp(join(tmpdir(), 'dsh-mcp-server-pro-apply-'))
     const previous = process.env.DSH_HOME
     process.env.DSH_HOME = home
     try {
-      await mkdir(join(home, 'dsh-as-mcp'), { recursive: true })
+      await mkdir(join(home, 'dsh-mcp-server-pro'), { recursive: true })
       await writeFile(join(home, 'victim.txt'), 'not a credential\n')
       try {
-        await symlink(join(home, 'victim.txt'), join(home, 'dsh-as-mcp', 'token'))
+        await symlink(join(home, 'victim.txt'), join(home, 'dsh-mcp-server-pro', 'token'))
       } catch (error) {
         if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes((error as NodeJS.ErrnoException).code ?? '')) context.skip()
         throw error
@@ -870,13 +872,13 @@ describe('endpoint lifecycle', () => {
       // The operator is told, at warning level, what happened and what to do.
       const warning = lines.find((line) => line.includes('not a regular file'))
       expect(warning).toBeDefined()
-      expect(warning).toContain(join(home, 'dsh-as-mcp', 'token'))
+      expect(warning).toContain(join(home, 'dsh-mcp-server-pro', 'token'))
       expect(warning).toContain('auth.token')
 
       // And no line asserts the credential was READ FROM that path — the exact
       // false claim this pinned. Matched as an adjacency rather than on the bare
       // words: the warning legitimately says the token "cannot be read from disk".
-      const tokenPath = join(home, 'dsh-as-mcp', 'token')
+      const tokenPath = join(home, 'dsh-mcp-server-pro', 'token')
       const claims = lines.filter((line) => line.includes(`read from ${tokenPath}`))
       expect(claims).toEqual([])
 

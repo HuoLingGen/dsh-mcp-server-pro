@@ -19,11 +19,11 @@
  *      no GitHub credentials are needed and nothing is written.
  *
  *   node tools/live-forge-checks.mjs --url http://127.0.0.1:PORT/mcp \
- *     --token-file /tmp/dsh-live-XXXX/dsh-as-mcp/token
+ *     --token-file /tmp/dsh-live-XXXX/dsh-mcp-server-pro/token
  *
  * The scratch repository is removed unless `--keep`.
  *
- * @module dsh-as-mcp/tools/live-forge-checks
+ * @module dsh-mcp-server-pro/tools/live-forge-checks
  */
 
 import { execFileSync } from 'node:child_process'
@@ -59,7 +59,7 @@ function parseArgs(argv) {
 function resolveToken(options) {
   if (options.token !== undefined) return options.token
   const file = options['token-file']
-    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-as-mcp', 'token')
+    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-mcp-server-pro', 'token')
   return readFileSync(file, 'utf8').trim()
 }
 

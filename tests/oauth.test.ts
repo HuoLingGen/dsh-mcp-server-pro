@@ -7,12 +7,15 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { defaultConfig } from '../src/defaults.js'
-import { createOAuthServer } from '../src/mcp/oauth.js'
+import { createOAuthServer, isPublicCimdAddress, shouldUseCimdProxy, validateCimdClientDocument } from '../src/mcp/oauth.js'
 
 const servers: Server[] = []
 const storeDirectories: string[] = []
 
-async function startOAuth(clientStorePath?: string): Promise<{
+async function startOAuth(
+  clientStorePath?: string,
+  resolveCimdClient?: NonNullable<Parameters<typeof createOAuthServer>[0]['resolveCimdClient']>,
+): Promise<{
   issuer: string
   resource: string
   clientStorePath: string
@@ -21,13 +24,14 @@ async function startOAuth(clientStorePath?: string): Promise<{
   close(): Promise<void>
 }> {
   const config = defaultConfig()
-  const storeDirectory = clientStorePath === undefined ? mkdtempSync(join(tmpdir(), 'dsh-as-mcp-oauth-')) : undefined
+  const storeDirectory = clientStorePath === undefined ? mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-oauth-')) : undefined
   if (storeDirectory !== undefined) storeDirectories.push(storeDirectory)
   const registryPath = clientStorePath ?? join(storeDirectory!, 'oauth-clients.json')
   const oauth = createOAuthServer({
     getConfig: () => config,
-    getOperatorToken: () => 'operator-secret-for-tests',
+    getOperatorPassword: () => config.oauth.adminPassword,
     clientStorePath: registryPath,
+    resolveCimdClient,
   })
   const server = createServer((request, response) => {
     void oauth.handle(request, response).then((handled) => {
@@ -47,6 +51,8 @@ async function startOAuth(clientStorePath?: string): Promise<{
   })
   const address = server.address() as AddressInfo
   const issuer = `http://127.0.0.1:${address.port}`
+  config.auth.token = 'legacy-api-key-for-tests'
+  config.oauth.adminPassword = 'operator-secret-for-tests'
   config.oauth.enabled = true
   config.oauth.issuer = issuer
   const resource = `${issuer}${config.http.path}`
@@ -62,11 +68,21 @@ async function startOAuth(clientStorePath?: string): Promise<{
   }
 }
 
-async function registerClient(issuer: string, redirectUri = 'http://127.0.0.1:43210/callback'): Promise<string> {
+async function registerClient(
+  issuer: string,
+  redirectUri = 'http://127.0.0.1:43210/callback',
+  grantTypes: string[] = ['authorization_code'],
+): Promise<string> {
   const response = await fetch(`${issuer}/oauth/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ client_name: 'OAuth test client', redirect_uris: [redirectUri] }),
+    body: JSON.stringify({
+      client_name: 'OAuth test client',
+      redirect_uris: [redirectUri],
+      grant_types: grantTypes,
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    }),
   })
   expect(response.status).toBe(201)
   const result = await response.json() as { client_id: string }
@@ -168,10 +184,56 @@ describe('optional MCP OAuth 2.1 server', () => {
         authorization_endpoint: `${running.issuer}/oauth/authorize`,
         token_endpoint: `${running.issuer}/oauth/token`,
         registration_endpoint: `${running.issuer}/oauth/register`,
-        grant_types_supported: ['authorization_code'],
+        grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
+        client_id_metadata_document_supported: true,
       })
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('keeps the consent transaction usable after a rejected password attempt', async () => {
+    const running = await startOAuth()
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri)
+      const verifier = randomBytes(32).toString('base64url')
+      const challenge = createHash('sha256').update(verifier).digest('base64url')
+      const query = new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        state: randomBytes(18).toString('base64url'),
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        resource: running.resource,
+      })
+      const page = await fetch(`${running.issuer}/oauth/authorize?${query}`)
+      const pageBody = await page.text()
+      expect(page.status, pageBody).toBe(200)
+      expect(page.headers.get('content-security-policy')).toContain("form-action 'self' " + running.issuer)
+      const nonce = /name="nonce" value="([^"]+)"/.exec(pageBody)?.[1]
+      expect(nonce).toBeTruthy()
+
+      const submit = (password: string) => fetch(`${running.issuer}/oauth/authorize`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          origin: running.issuer,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ nonce: nonce!, password, consent: 'yes' }),
+      })
+
+      const rejected = await submit('incorrect-password')
+      expect(rejected.status).toBe(401)
+      expect(await rejected.text()).toContain('The token was not accepted or consent was not granted.')
+
+      const approved = await submit('operator-secret-for-tests')
+      expect(approved.status).toBe(302)
+      expect(approved.headers.get('location')).toContain('code=')
     } finally {
       await running.close()
     }
@@ -283,6 +345,200 @@ describe('optional MCP OAuth 2.1 server', () => {
       })
       expect(response.status).toBe(400)
       expect(await response.json()).toMatchObject({ error: 'invalid_grant' })
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('uses configured HTTPS proxies while respecting no-proxy patterns', () => {
+    const environment = {
+      HTTPS_PROXY: 'http://127.0.0.1:7890',
+      NO_PROXY: 'localhost,127.*,*.local,<local>',
+    }
+    expect(shouldUseCimdProxy('chatgpt.com', environment)).toBe(true)
+    expect(shouldUseCimdProxy('localhost', environment)).toBe(false)
+    expect(shouldUseCimdProxy('127.0.0.1', environment)).toBe(false)
+    expect(shouldUseCimdProxy('service.local', environment)).toBe(false)
+    expect(shouldUseCimdProxy('internal-host', environment)).toBe(false)
+    expect(shouldUseCimdProxy('api.example.com', {
+      HTTPS_PROXY: 'http://127.0.0.1:7890',
+      NO_PROXY: '.example.com',
+    })).toBe(false)
+    expect(shouldUseCimdProxy('chatgpt.com', {})).toBe(false)
+  })
+
+  it('narrows foreign CIMD grants while rejecting private fetch targets', () => {
+    const clientId = 'https://client.example/.well-known/oauth-client'
+    const client = validateCimdClientDocument(clientId, {
+      client_id: clientId,
+      client_name: 'ChatGPT MCP client',
+      redirect_uris: ['http://127.0.0.1:43210/callback'],
+      grant_types: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
+      response_types: ['code', 'token'],
+      token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+      token_endpoint_auth_method: 'private_key_jwt',
+    })
+    expect(client.grantTypes).toEqual(['authorization_code', 'refresh_token'])
+    expect(client.clientName).toBe('ChatGPT MCP client')
+    expect(isPublicCimdAddress('127.0.0.1')).toBe(false)
+    expect(isPublicCimdAddress('169.254.169.254')).toBe(false)
+    expect(isPublicCimdAddress('8.8.8.8')).toBe(true)
+    expect(isPublicCimdAddress('::1')).toBe(false)
+    expect(isPublicCimdAddress('fe80::1')).toBe(false)
+    expect(isPublicCimdAddress('fc00::1')).toBe(false)
+    expect(isPublicCimdAddress('2001:4860:4860::8888')).toBe(true)
+    expect(isPublicCimdAddress('2001::4b7e:7ca2')).toBe(true)
+    expect(isPublicCimdAddress('::ffff:8.8.8.8')).toBe(false)
+    expect(isPublicCimdAddress('0:0:0:0:0:ffff:808:808')).toBe(false)
+    expect(() => validateCimdClientDocument(clientId, {
+      client_id: 'https://other.example/client',
+      redirect_uris: ['http://127.0.0.1/callback'],
+    })).toThrow(/does not match/)
+    expect(() => validateCimdClientDocument('http://client.example/client', {
+      client_id: 'http://client.example/client',
+      redirect_uris: ['http://127.0.0.1/callback'],
+    })).toThrow(/invalid CIMD client_id URL/)
+    expect(() => validateCimdClientDocument(clientId, {
+      client_id: clientId,
+      redirect_uris: ['https://user:pass@example.com/callback'],
+    })).toThrow(/redirect_uris/)
+    expect(() => validateCimdClientDocument(clientId, {
+      client_id: clientId,
+      redirect_uris: ['http://127.0.0.1/callback'],
+      token_endpoint_auth_methods_supported: ['private_key_jwt'],
+      token_endpoint_auth_method: 'private_key_jwt',
+    })).toThrow(/no common token endpoint auth method/)
+  })
+
+  it('authorizes CIMD URL client IDs and exchanges/rotates refresh tokens', async () => {
+    const clientId = 'https://chatgpt.com/oauth/client.json'
+    const redirectUri = 'https://chatgpt.com/connector_platform_oauth_redirect'
+    const document = {
+      client_id: clientId,
+      client_uri: 'https://chatgpt.com/',
+      client_name: 'ChatGPT',
+      redirect_uris: [redirectUri],
+      grant_types: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
+      response_types: ['code'],
+      token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+      token_endpoint_auth_method: 'private_key_jwt',
+      token_endpoint_auth_signing_alg: 'RS256',
+      jwks_uri: 'https://chatgpt.com/oauth/jwks.json',
+    }
+    const running = await startOAuth(undefined, async (requestedClientId) =>
+      validateCimdClientDocument(requestedClientId, document))
+    try {
+      const verifier = randomBytes(32).toString('base64url')
+      const { code } = await authorize({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        verifier,
+      })
+      const response = await exchange({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        code,
+        verifier,
+      })
+      expect(response.status).toBe(200)
+      const token = await response.json() as { access_token: string; refresh_token: string }
+      expect(token.access_token).toBeTruthy()
+      expect(token.refresh_token).toBeTruthy()
+      expect(running.oauth.validateAccessToken(token.access_token)).toBe(true)
+
+      const refreshed = await fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientId,
+          refresh_token: token.refresh_token,
+          resource: running.resource,
+        }),
+      })
+      expect(refreshed.status).toBe(200)
+      const rotated = await refreshed.json() as { access_token: string; refresh_token: string }
+      expect(rotated.access_token).not.toBe(token.access_token)
+      expect(rotated.refresh_token).toBeTruthy()
+      expect(rotated.refresh_token).not.toBe(token.refresh_token)
+      expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(true)
+
+      const replay = await fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientId,
+          refresh_token: token.refresh_token,
+          resource: running.resource,
+        }),
+      })
+      expect(replay.status).toBe(400)
+      expect(await replay.json()).toMatchObject({ error: 'invalid_grant' })
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('accepts authorization_code plus refresh_token in DCR registration', async () => {
+    const running = await startOAuth()
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+      const verifier = randomBytes(32).toString('base64url')
+      const { code } = await authorize({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        verifier,
+      })
+      const response = await exchange({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        code,
+        verifier,
+      })
+      expect(response.status).toBe(200)
+      const token = await response.json() as { refresh_token?: string }
+      expect(token.refresh_token).toBeTruthy()
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('does not accept the fixed API key as the OAuth administrator password', async () => {
+    const running = await startOAuth()
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri)
+      const verifier = randomBytes(32).toString('base64url')
+      const challenge = createHash('sha256').update(verifier).digest('base64url')
+      const query = new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        state: randomBytes(18).toString('base64url'),
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        resource: running.resource,
+      })
+      const page = await fetch(`${running.issuer}/oauth/authorize?${query}`)
+      expect(page.status).toBe(200)
+      const nonce = /name=\"nonce\" value=\"([^\"]+)\"/.exec(await page.text())?.[1]
+      expect(nonce).toBeTruthy()
+      const approval = await fetch(`${running.issuer}/oauth/authorize`, {
+        method: 'POST',
+        headers: { origin: running.issuer, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ nonce: nonce!, password: running.config.auth.token, consent: 'yes' }),
+      })
+      expect(approval.status).toBe(401)
     } finally {
       await running.close()
     }

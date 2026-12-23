@@ -14,7 +14,7 @@
  * web server, so it sits behind DSH's own authorization: only a browser session
  * that already authenticated with DSH can read it.
  */
-export const STATUS_ROUTE = '/api/dsh-as-mcp/status'
+export const STATUS_ROUTE = '/api/dsh-mcp-server-pro/status'
 
 export type AgentToolCatalogSource = 'builtin' | 'plugin'
 export type AgentToolCatalogGroupBy = 'provider' | 'directory' | 'namespace' | 'prefix' | 'plugin' | 'builtin' | 'unassigned'
@@ -105,6 +105,10 @@ export interface EndpointStatus {
    * credential into every calling agent's transcript.
    */
   readonly token: string
+  /** Effective OAuth consent-page password; readable only through the DSH-authenticated settings route. */
+  readonly oauthAdminPassword: string
+  /** Where the effective OAuth administrator password came from. */
+  readonly oauthAdminPasswordSource: string
   /** Whether the settings namespace is registered (a provider was available). */
   readonly settingsRegistered: boolean
   /** Where the generated token lives, so the panel can point the user at it. */

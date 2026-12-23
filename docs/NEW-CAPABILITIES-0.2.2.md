@@ -13,9 +13,9 @@ get wrong, and what is worth building next?
 | Authoritative service catalog | the asar file `dsh/node_modules/@deepseek-ai/dsh-tool-cordis/lib/api-catalog.js`, extracted to `/tmp/dsh-inspect/api-catalog.js` (sha256 `c3482a44…5f0533a`); cited below as `api-catalog.js:NNNN` |
 | Audited baseline (ref) | `/Users/xiseliuli/test_code/dsh-harness-ref` — `@deepseek-ai/dsh-root` **0.1.7-rc.2**, catalog at `packages/extensions/tool-cordis/lib/types/api-catalog.js` (89 services) |
 | Older baseline (015) | `/Users/xiseliuli/test_code/dsh-harness-015` — **0.1.5-rc.1**, catalog at `packages/extensions/tool-cordis/src/api-catalog.ts` (71 services) |
-| This profile | `~/.dsh/profiles/desktop/package.json` `dsh.profile.bundles` includes `@deepseek-ai/dsh-base`, `@deepseek-ai/dsh-web-app`, `@deepseek-ai/dsh-experimental-forge-bundle`, `@deepseek-ai/dsh-experimental-agent-team-profile`, `@deepseek-ai/dsh-experimental-plugin-market-bundle`, and `dsh-as-mcp` |
+| This profile | `~/.dsh/profiles/desktop/package.json` `dsh.profile.bundles` includes `@deepseek-ai/dsh-base`, `@deepseek-ai/dsh-web-app`, `@deepseek-ai/dsh-experimental-forge-bundle`, `@deepseek-ai/dsh-experimental-agent-team-profile`, `@deepseek-ai/dsh-experimental-plugin-market-bundle`, and `dsh-mcp-server-pro` |
 | Bridge source | `src/mcp/tools.ts` (29 MCP tools), `src/dsh/driver.ts`, `src/dsh/types.ts`, `src/defaults.ts` |
-| Live verification | raw JSON-RPC over the running endpoint `http://127.0.0.1:8790/mcp` with the profile bearer token (`~/.dsh/dsh-as-mcp/token`), `serverInfo.version` **0.52.84**; repo is 0.52.86 |
+| Live verification | raw JSON-RPC over the running endpoint `http://127.0.0.1:8790/mcp` with the profile bearer token (`~/.dsh/dsh-mcp-server-pro/token`), `serverInfo.version` **0.52.84**; repo is 0.52.86 |
 
 **Evidence standard.** **verified** = read first-hand in the asar/catalog/checkout or observed in a live call.
 **inferred** = reasoned from a signature, a bundle patch or package docs without executing it.
@@ -33,7 +33,7 @@ the two catalogs rather than carried over from the old document.
 | Host services (`ctx.<key>`) | 71 | 89 | **107** | **+19 added, −1 removed** (net +18) |
 | Public methods across services | 401 (old doc count) | 493 (recounted) | **638** | **+145** |
 | Catalogued events | — | 81 | **88** | +8 added, −1 removed |
-| MCP tools in `dsh-as-mcp` | 12 (0.1.5 era) | 29 (current code) | **29** (live `tools/list` agrees) | unchanged |
+| MCP tools in `dsh-mcp-server-pro` | 12 (0.1.5 era) | 29 (current code) | **29** (live `tools/list` agrees) | unchanged |
 | `dsh-tool-*` / `dsh-experimental-tool-*` packages | 23 | 24 | **29** | +6 added, −1 removed, 1 renamed |
 | `@deepseek-ai/dsh-client-*` packages in the runtime | — | 66 dirs under `packages/client` | **73** `dsh-client-*` + `dsh-experimental-client-*` packages in `desktop-runtime.json` | not host-reachable |
 
@@ -321,7 +321,7 @@ blank, parentSessionId?, origin?, cwd?, projections?: SessionProjectionHints }`.
 `{ kind: 'cached'|'sequenced', asOfSeq, values: Partial<SessionProjectionSummaryValues> }` (`:8493`) — the list
 row now carries cached projection values (title, goal/plan state, usage, forge worktree, schedule clock, …)
 without a log read. A plugin calling `sessionController.list` can read `summary.projections.values` to
-recover title/status without resuming an agent; `dsh-as-mcp`'s `session_list` currently projects only
+recover title/status without resuming an agent; `dsh-mcp-server-pro`'s `session_list` currently projects only
 `sessionId/cwd/running/blank/updatedAt/parentSessionId/origin` and ignores the block.
 
 ---
@@ -429,7 +429,7 @@ Host-desktop action.
 
 | Probe | Result |
 | --- | --- |
-| `initialize` | `serverInfo { name: "dsh-as-mcp", version: "0.52.84" }`, tools capability only |
+| `initialize` | `serverInfo { name: "dsh-mcp-server-pro", version: "0.52.84" }`, tools capability only |
 | `tools/list` | 29 tools, matching `src/mcp/tools.ts` registrations |
 | `dsh_info` | 29 available tools; 22 harness probes all true; catalog presets `standard, ptc, minimal, cordis`; providers `deepseek-official, deepseek-account, opencode-go, opencode-go-xise` |
 | `session_list` | works; returns subagent sessions with `parentSessionId`/`origin` |

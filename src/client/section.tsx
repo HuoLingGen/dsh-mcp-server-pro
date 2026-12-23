@@ -5,7 +5,7 @@ import { DEFAULT_AGENT_TOOLS } from '../defaults.js'
 import type { AgentToolCatalogEntry, AgentToolCatalogGroupBy, EndpointStatus } from '../status.js'
 import type { SettingsPathOp, SettingsScopeSnapshot } from './contract.js'
 import { groupAgentTools } from './agent-tool-groups.js'
-import { AGENT_TOOLS_MASTER_FIELD, GROUPS, formatList, parseNumberDraft, parseList, pathKey, readPath, type FieldSpec, type GroupSpec } from './fields.js'
+import { AGENT_TOOLS_MASTER_FIELD, GROUPS, OAUTH_ADMIN_PASSWORD_FIELD, formatList, parseNumberDraft, parseList, pathKey, readPath, type FieldSpec, type GroupSpec } from './fields.js'
 import { ReadmeContent } from './readme.js'
 import {
   CHANNEL_LAUNCH_COMMAND,
@@ -33,7 +33,7 @@ export interface SectionStore {
    * form never carries the literal; the live value the Copy button needs comes
    * from {@link SectionStore.readStatus}.
    */
-  secretIsSet(): boolean
+  secretIsSet(path: string): boolean
   /** Live endpoint state, or `undefined` when the host route is not reachable. */
   readStatus(): Promise<EndpointStatus | undefined>
 }
@@ -265,28 +265,33 @@ function Group({
 /** The write-only token control. */
 function TokenRow({
   t,
+  field,
   isSet,
+  copyValue,
   disabled,
   onWrite,
   onClear,
 }: {
   t(key: string): string
+  field: 'auth.token' | 'oauth.adminPassword'
   isSet: boolean
+  copyValue?: string
   disabled: boolean
   onWrite(value: string): void
   onClear(): void
 }) {
   const [draft, setDraft] = useState('')
+  const key = field === 'auth.token' ? 'field.auth.token' : 'field.oauth.adminPassword'
   return (
-    <label className="dshmcp_row dshmcp_rowStack" data-field="auth.token">
+    <label className="dshmcp_row dshmcp_rowStack" data-field={field}>
       <span className="dshmcp_rowMain">
         <span className="dshmcp_label">
-          {t('field.auth.token')}{' '}
+          {t(key)}{' '}
           <span className={`dshmcp_badge${isSet ? ' dshmcp_badgeOk' : ''}`}>
-            {isSet ? t('field.auth.token.set') : t('field.auth.token.unset')}
+            {isSet ? t(`${key}.set`) : t(`${key}.unset`)}
           </span>
         </span>
-        <span className="dshmcp_hint">{t('field.auth.token.hint')}</span>
+        <span className="dshmcp_hint">{t(`${key}.hint`)}</span>
       </span>
       <span className="dshmcp_control">
         <input
@@ -294,7 +299,7 @@ function TokenRow({
           type="password"
           value={draft}
           disabled={disabled}
-          placeholder={t('field.auth.token.placeholder')}
+          placeholder={t(`${key}.placeholder`)}
           autoComplete="off"
           onChange={(event) => {
             setDraft(event.target.value)
@@ -311,14 +316,17 @@ function TokenRow({
             if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
           }}
         />
-        {isSet && (
-          <button
-            className="dshmcp_btn"
-            type="button"
-            disabled={disabled}
-            onClick={onClear}
-          >
-            {t('field.auth.token.clear')}
+        {field === 'oauth.adminPassword' && isSet && (
+          <>
+            {copyValue !== undefined && <CopyButton t={t} text={copyValue} label={t(`${key}.copy`)} />}
+            <button className="dshmcp_btn" type="button" disabled={disabled} onClick={onClear}>
+              {t(`${key}.clear`)}
+            </button>
+          </>
+        )}
+        {field === 'auth.token' && isSet && (
+          <button className="dshmcp_btn" type="button" disabled={disabled} onClick={onClear}>
+            {t(`${key}.clear`)}
           </button>
         )}
       </span>
@@ -426,7 +434,7 @@ function ClientConfig({
 }
 
 /** A copy-to-clipboard button that reports its own outcome. */
-function CopyButton({ t, text }: { t(key: string): string; text: string }) {
+function CopyButton({ t, text, label }: { t(key: string): string; text: string; label?: string }) {
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle')
   return (
     <button
@@ -443,7 +451,7 @@ function CopyButton({ t, text }: { t(key: string): string; text: string }) {
           })
       }}
     >
-      {copied === 'ok' ? t('client.copied') : copied === 'failed' ? t('client.copyFailed') : t('client.copy')}
+      {copied === 'ok' ? t('client.copied') : copied === 'failed' ? t('client.copyFailed') : label ?? t('client.copy')}
     </button>
   )
 }
@@ -685,21 +693,21 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
   const write = useCallback(
     (path: readonly string[], next: unknown) => {
       setWriteError(false)
-      return store.mutate([{ op: 'set', path: [...path], value: next }], snapshot.revision).catch(() => {
+      return store.mutate([{ op: 'set', path: [...path], value: next }], snapshot.revision).then(() => refreshStatus()).catch(() => {
         setWriteError(true)
       })
     },
-    [store, snapshot.revision],
+    [store, snapshot.revision, refreshStatus],
   )
 
   const clear = useCallback(
     (path: readonly string[]) => {
       setWriteError(false)
-      return store.mutate([{ op: 'unset', path: [...path] }], snapshot.revision).catch(() => {
+      return store.mutate([{ op: 'unset', path: [...path] }], snapshot.revision).then(() => refreshStatus()).catch(() => {
         setWriteError(true)
       })
     },
-    [store, snapshot.revision],
+    [store, snapshot.revision, refreshStatus],
   )
 
   // Whether a token is pinned, as the host itself sees it. The settings mirror
@@ -711,7 +719,7 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
   const pinnedFromStatus = status === undefined
     ? undefined
     : status.tokenSource === 'settings' || status.tokenSource === 'config'
-  const tokenIsSet = pinnedFromStatus ?? store.secretIsSet()
+  const tokenIsSet = pinnedFromStatus ?? store.secretIsSet('auth.token')
 
   const pathText = readPath(value, ['http', 'path'])
   // Prefer what the host says it actually bound, then the web-server origin this page
@@ -806,6 +814,19 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
               void store.mutate(group.fields.map((field) => ({ op: 'set' as const, path: [...field.path], value: enabled })), snapshot.revision).catch(() => setWriteError(true))
             }}
           />
+          {group.id === 'oauth' && (
+            <div className="dshmcp_rows">
+              <TokenRow
+                t={t}
+                field="oauth.adminPassword"
+                isSet={status?.oauthAdminPasswordSource !== undefined ? true : store.secretIsSet('oauth.adminPassword')}
+                copyValue={status?.oauthAdminPassword}
+                disabled={!writable}
+                onWrite={(next) => { void write(OAUTH_ADMIN_PASSWORD_FIELD.path, next) }}
+                onClear={() => { void clear(OAUTH_ADMIN_PASSWORD_FIELD.path) }}
+              />
+            </div>
+          )}
           {group.id === 'skills' && (
             <SkillBlacklistCatalog
               t={t}
@@ -929,6 +950,7 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
         <div className="dshmcp_rows">
           <TokenRow
             t={t}
+            field="auth.token"
             isSet={tokenIsSet}
             disabled={!writable}
             onWrite={(next) => {

@@ -24,7 +24,7 @@
  *
  * 1. It has no human prompt. A prompt is a `user/message` event whose source kind is
  *    `user`; a browser prompt carries a plain client uuid, the plugin's carries
- *    `PROBE_RPC_PREFIX` (`dsh-as-mcp-`: a random id, or `dsh-as-mcp-idem-<key>` for
+ *    `PROBE_RPC_PREFIX` (`dsh-mcp-server-pro-`: a random id, or `dsh-mcp-server-pro-idem-<key>` for
  *    idempotent calls). A `user/message` with no source at all counts as human. This
  *    check runs before any of the recognition rules below, so no key and no content can
  *    override it.
@@ -89,7 +89,7 @@ const PROBE_KEY = /\.dsh-profiles-|^--(private-)?tmp-|^--var-folders-|^--private
  * not by prompt wording, which a real transcript can quote. Older plugin versions did
  * not derive ids this way; their sessions are kept rather than guessed at.
  */
-const PROBE_RPC_PREFIX = 'dsh-as-mcp-'
+const PROBE_RPC_PREFIX = 'dsh-mcp-server-pro-'
 
 /** The log files a session may have, newest format first. */
 const LOG_NAMES = ['session.v4.jsonl.zstd', 'session.v3.jsonl.zstd', 'session.jsonl.zstd']

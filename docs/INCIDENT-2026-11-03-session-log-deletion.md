@@ -50,8 +50,8 @@ but wrong about the signal:
 
 - every workspace key under a throwaway profile or `/tmp` → check artifact (correct);
 - otherwise, if the decompressed log contained any of 27 literal strings — `Reply with exactly:
-  WINDOW DONE`, `"rpcId":"dsh-as-mcp-`, `padded title`, `live-cross-entry`, … — or an
-  `rpcId` starting `dsh-as-mcp-` anywhere in it → check artifact (wrong).
+  WINDOW DONE`, `"rpcId":"dsh-mcp-server-pro-`, `padded title`, `live-cross-entry`, … — or an
+  `rpcId` starting `dsh-mcp-server-pro-` anywhere in it → check artifact (wrong).
 
 A developer session of this repository reads `tools/live-checks.mjs`, which contains every one of
 those prompts, and writes the tool that contains the marker list. Its transcript therefore quotes
@@ -107,7 +107,7 @@ These survive and are worth keeping:
 | `session-54f0c596-4c7a-4646-a3d1-7d5dcb30107e` | `~/.dsh/sessions/--Users-xiseliuli-test_code-dsh-plugins--/session-54f0c596-…/session.v4.jsonl.zstd` | The same conversation **through turn 8**, verbatim: it is a seeded fork whose events 0–4258 are the main session's events 0–4258 (turns start at seq 5, 2381, 2501, 2550, 3085, 3346, 3655, 4006). Its title is identical, so it is the usable continuation of the lost main session. |
 | Projection caches | `~/.dsh/storages/session_projcache/sessions/session-c20a736c-….json` and `…session-a02b3d5b-….json` | the 196 and 9 turn prompts (`rows.turnOutline`), title, goal, model/preset, token totals, cost totals, step statistics, last draft |
 | Cost ledger | `~/.dsh/storages/cost-meter/ledger.json` | per-session money and token rows for both ids |
-| The work itself | this repository, `~/.dsh/packages/dsh-as-mcp-0.52.*.tgz` | every code change made in those sessions — the product was never at risk |
+| The work itself | this repository, `~/.dsh/packages/dsh-mcp-server-pro-0.52.*.tgz` | every code change made in those sessions — the product was never at risk |
 
 Permanently lost: the conversation content of the main session's turns 9–196 and of the fork's own
 turn 9 — all assistant/tool transcripts after event 4258. The prompts are recoverable from the
@@ -136,7 +136,7 @@ checks own it**, refuses to touch a session with any human prompt, and removal i
 
 1. **No human prompt** — a prompt is a `user/message` event whose `source.kind` is `user`; a
    browser prompt carries a plain client uuid, the plugin's carries `rpcId` beginning
-   `dsh-as-mcp-` (random id, or `dsh-as-mcp-idem-<key>` for idempotent calls). A `user/message`
+   `dsh-mcp-server-pro-` (random id, or `dsh-mcp-server-pro-idem-<key>` for idempotent calls). A `user/message`
    with no `rpcId` — and one with no source at all — counts as human, so a session containing one
    is kept outright. This test runs before the recognition rules, so no key and no content can
    override it.

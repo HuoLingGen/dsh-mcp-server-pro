@@ -11,7 +11,7 @@
  * Configuration:
  *   DSH_MCP_SERVER_PRO_URL    endpoint URL, default http://127.0.0.1:8790/mcp
  *   DSH_MCP_SERVER_PRO_TOKEN  bearer token; otherwise read from
- *                     <DSH_HOME>/dsh-as-mcp/token
+ *                     <DSH_HOME>/dsh-mcp-server-pro/token
  *
  * Usage:
  *   node scripts/smoke.mjs
@@ -46,7 +46,7 @@ function resolveDshHome() {
 }
 
 function tokenFilePath() {
-  return join(resolveDshHome(), 'dsh-as-mcp', 'token')
+  return join(resolveDshHome(), 'dsh-mcp-server-pro', 'token')
 }
 
 // An explicit flag wins, then the environment variable, then the default — and

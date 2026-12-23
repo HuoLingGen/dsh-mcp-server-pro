@@ -798,7 +798,12 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
       }
     }
     const presented = presentedToken(req.headers.authorization, queryToken(req.url))
-    if (!tokenMatches(getToken(), presented) && !(oauth?.validateAccessToken(presented) ?? false)) {
+    // OAuth is an exclusive authentication mode: once enabled, the legacy fixed
+    // API key is no longer accepted for MCP requests.
+    const authenticated = oauth?.isEnabled() === true
+      ? oauth.validateAccessToken(presented)
+      : tokenMatches(getToken(), presented)
+    if (!authenticated) {
       deny(res, 401, 'unauthorized', oauth?.challenge() ?? BEARER_CHALLENGE)
       return
     }

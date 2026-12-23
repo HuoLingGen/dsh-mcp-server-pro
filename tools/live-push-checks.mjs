@@ -24,10 +24,10 @@
  *
  * Usage:
  *   node tools/live-push-checks.mjs --url http://127.0.0.1:18990/mcp
- *   node tools/live-push-checks.mjs --url <url> --token-file ~/.dsh/dsh-as-mcp/token
+ *   node tools/live-push-checks.mjs --url <url> --token-file ~/.dsh/dsh-mcp-server-pro/token
  *   node tools/live-push-checks.mjs --url <url> --token <bearer> --keep
  *
- * @module dsh-as-mcp/tools/live-push-checks
+ * @module dsh-mcp-server-pro/tools/live-push-checks
  */
 
 import { spawn } from 'node:child_process'
@@ -65,7 +65,7 @@ function parseArgs(argv) {
 function resolveToken(options) {
   if (options.token !== undefined) return options.token
   const file = options['token-file']
-    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-as-mcp', 'token')
+    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-mcp-server-pro', 'token')
   return readFileSync(file, 'utf8').trim()
 }
 
@@ -703,7 +703,7 @@ async function main() {
       } finally {
         await bridge.stop()
         if (bridge.stderr.length > 0) {
-          const pushNotes = bridge.stderr.join('').split('\n').filter((line) => line.includes('[dsh-as-mcp]'))
+          const pushNotes = bridge.stderr.join('').split('\n').filter((line) => line.includes('[dsh-mcp-server-pro]'))
           if (pushNotes.length > 0) console.log(`      bridge stderr: ${pushNotes.join(' | ')}`)
         }
       }

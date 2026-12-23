@@ -39,7 +39,7 @@
           # Public base origin (no path); HTTPS is required outside loopback.
           issuer: ''
         # `auth.token` is deliberately NOT restated here. Leaving it absent means
-        # "read $DSH_HOME/dsh-as-mcp/token, and generate + persist a fresh token
+        # "read $DSH_HOME/dsh-mcp-server-pro/token, and generate + persist a fresh token
         # when that file does not exist yet" — the same meaning an empty string
         # has for this plugin. But an explicitly empty string is a *present*
         # value, and the settings panel answers "is a token pinned?" with

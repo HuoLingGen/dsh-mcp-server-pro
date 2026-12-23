@@ -16,9 +16,9 @@
  *   name when the catalog has one, and for an unknown name to prove the exact error.
  *
  *   node tools/live-observability-checks.mjs --url http://127.0.0.1:PORT/mcp \
- *     --token-file /tmp/dsh-live-XXXX/dsh-as-mcp/token
+ *     --token-file /tmp/dsh-live-XXXX/dsh-mcp-server-pro/token
  *
- * @module dsh-as-mcp/tools/live-observability-checks
+ * @module dsh-mcp-server-pro/tools/live-observability-checks
  */
 
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -51,7 +51,7 @@ function parseArgs(argv) {
 function resolveToken(options) {
   if (options.token !== undefined) return options.token
   const file = options['token-file']
-    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-as-mcp', 'token')
+    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-mcp-server-pro', 'token')
   return readFileSync(file, 'utf8').trim()
 }
 
@@ -226,11 +226,11 @@ async function main() {
     await runner.check('skill_read refuses an unknown name with the exact-name hint', async () => {
       let message = ''
       try {
-        await client.callTool('skill_read', { name: 'dsh-as-mcp-no-such-skill' })
+        await client.callTool('skill_read', { name: 'dsh-mcp-server-pro-no-such-skill' })
       } catch (error) {
         message = String(error.message)
       }
-      if (!/no skill named "dsh-as-mcp-no-such-skill"/.test(message)) {
+      if (!/no skill named "dsh-mcp-server-pro-no-such-skill"/.test(message)) {
         throw new Error(`unexpected refusal: ${message.slice(0, 160)}`)
       }
       if (!/skill_list/.test(message)) throw new Error('the refusal does not point at skill_list')

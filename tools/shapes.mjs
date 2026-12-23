@@ -151,7 +151,7 @@ async function waitForEndpoint(url, timeoutMs) {
 
 /** Wait until the harness services behind the endpoint are mounted, not just the socket. */
 async function waitForServices(url, timeoutMs) {
-  const tokenPath = join(DSH_HOME, 'dsh-as-mcp', 'token')
+  const tokenPath = join(DSH_HOME, 'dsh-mcp-server-pro', 'token')
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     try {
@@ -200,7 +200,7 @@ function parseCount(output) {
 const results = []
 try {
   for (const [index, shape] of selected.entries()) {
-    const profile = `dsh-as-mcp-shapes-${process.pid}-${index}`
+    const profile = `dsh-mcp-server-pro-shapes-${process.pid}-${index}`
     const [endpointPort, webPort] = await allocatePorts()
     const profileDir = join(DSH_HOME, 'profiles', profile)
     process.stdout.write(`\n== ${shape.label}\n`)
@@ -229,7 +229,7 @@ try {
     approval: { policy: inherit }
 `)
 
-    const serverLog = `/tmp/dsh-as-mcp-shapes-${process.pid}-${index}.log`
+    const serverLog = `/tmp/dsh-mcp-server-pro-shapes-${process.pid}-${index}.log`
     const logFd = openSync(serverLog, 'w')
     const server = spawn(RUNTIME, ['--profile', profile, '--no-open', '--port', String(webPort)], {
       cwd: '/tmp',

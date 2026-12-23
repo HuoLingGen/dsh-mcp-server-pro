@@ -363,7 +363,7 @@ describe('session.scope: owned', () => {
   })
 
   it('remembers owned sessions across driver instances through DSH_HOME', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-driver-home-'))
+    const home = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-driver-home-'))
     scratch.push(home)
     const previous = process.env.DSH_HOME
     process.env.DSH_HOME = home
@@ -1391,7 +1391,7 @@ describe('DshDriver.promptSession', () => {
     // A fresh DSH_HOME models a process that has never created this session: the
     // durable ownership record is read from there, so an empty one proves the
     // point without depending on test order.
-    const home = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-restart-'))
+    const home = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-restart-'))
     scratch.push(home)
     const previous = process.env.DSH_HOME
     process.env.DSH_HOME = home
@@ -1737,7 +1737,7 @@ describe('DshDriver.createSession', () => {
     // than the name it was reached by.
     const sessions = fakeSessions()
     const { driver } = driverWith(sessions)
-    const directory = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-cwd-'))
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-cwd-'))
     scratch.push(directory)
     const relative = relativeTo(process.cwd(), directory)
 
@@ -1774,7 +1774,7 @@ describe('DshDriver.createSession', () => {
   it('passes a bare directory through as cwd', async () => {
     const sessions = fakeSessions()
     const { driver } = driverWith(sessions)
-    const directory = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-cwd-'))
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-cwd-'))
     scratch.push(directory)
 
     await driver.createSession({ cwd: directory })
@@ -1790,7 +1790,7 @@ describe('DshDriver.createSession', () => {
     // agent problem rather than a bad argument.
     const sessions = fakeSessions()
     const { driver } = driverWith(sessions)
-    const absent = join(tmpdir(), `dsh-as-mcp-absent-${Date.now()}`)
+    const absent = join(tmpdir(), `dsh-mcp-server-pro-absent-${Date.now()}`)
 
     await expect(driver.createSession({ cwd: absent })).rejects.toThrow(/does not exist/)
     expect(sessions.creates).toHaveLength(0)
@@ -1799,7 +1799,7 @@ describe('DshDriver.createSession', () => {
   it('refuses a session directory that is a file', async () => {
     const sessions = fakeSessions()
     const { driver } = driverWith(sessions)
-    const file = join(mkdtempSync(join(tmpdir(), 'dsh-as-mcp-cwd-')), 'a-file')
+    const file = join(mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-cwd-')), 'a-file')
     scratch.push(dirname(file))
     writeFileSync(file, 'x')
 
@@ -1812,8 +1812,8 @@ describe('DshDriver.createSession', () => {
     // never agreed to.
     const sessions = fakeSessions()
     const { driver } = driverWith(sessions)
-    const real = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-cwd-real-'))
-    const link = join(mkdtempSync(join(tmpdir(), 'dsh-as-mcp-cwd-link-')), 'link')
+    const real = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-cwd-real-'))
+    const link = join(mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-cwd-link-')), 'link')
     scratch.push(real, dirname(link))
     try {
       symlinkSync(real, link, process.platform === 'win32' ? 'junction' : 'dir')
@@ -1857,7 +1857,7 @@ describe('DshDriver.createWorkspace error messages', () => {
   }
 
   it('names a file path as "not a directory" instead of echoing mkdir EEXIST', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-ws-file-'))
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-ws-file-'))
     scratch.push(dir)
     const file = join(dir, 'a-file')
     writeFileSync(file, 'x')
@@ -1867,7 +1867,7 @@ describe('DshDriver.createWorkspace error messages', () => {
   })
 
   it('tells the caller how to create a missing directory', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-ws-missing-'))
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-ws-missing-'))
     scratch.push(dir)
     await expect(withRegistry().createWorkspace({ path: join(dir, 'not-yet'), createDirectory: false }))
       .rejects.toThrow(/Pass createDirectory: true/)

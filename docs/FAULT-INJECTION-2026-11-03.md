@@ -9,7 +9,7 @@ normalization of abnormal `turn/end` reasons was unit-tested only.
 ## Setup
 
 - Throwaway `DSH_HOME` (`/tmp/fault-inject/work/dsh-home`) with profile
-  `fault-probe --from-default-profile web`; plugin tarball `dsh-as-mcp-0.52.81.tgz` added with
+  `fault-probe --from-default-profile web`; plugin tarball `dsh-mcp-server-pro-0.52.81.tgz` added with
   `dsh plugin add`; the profile patch enables every tool group on a random port with
   `mountOnWebServer: false` and opens the session-query index (`:memory:`, `openAt: first-search`).
 - Headless harness on random ports with `DSH_PERMISSION_MODE=danger-full-access`.

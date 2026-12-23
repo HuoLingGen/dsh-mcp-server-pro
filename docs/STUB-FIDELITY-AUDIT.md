@@ -1,4 +1,4 @@
-# Stub-fidelity audit: `dsh-as-mcp` host half vs. the real harness
+# Stub-fidelity audit: `dsh-mcp-server-pro` host half vs. the real harness
 
 **Bug class under audit.** Test doubles that are *more permissive* than the real service they
 replace: the suite stays green while a contract violation reaches production. The inverse
@@ -243,7 +243,7 @@ declares `installSection<const Namespace, T>(owner, ns, schema, entry, hooks)`; 
 `{ setSource(current: () => T): void; onChange(): void; validate?: (value: T) => void }`
 (`:871-893`); `ns` must be a lowercase hyphenated identifier (`:470`).
 `src/settings.ts:221-241` matches exactly on all five arguments and on all three hook shapes,
-and `SETTINGS_NAMESPACE = 'dsh-as-mcp'` satisfies the namespace rule. Installed Desktop evidence:
+and `SETTINGS_NAMESPACE = 'dsh-mcp-server-pro'` satisfies the namespace rule. Installed Desktop evidence:
 `app.asar` contains 17 occurrences of `installSection`.
 
 **0.1.7-rc.2 (ref).** The service was replaced: `packages/settings/settings/src/index.ts` exposes
@@ -313,9 +313,9 @@ asked for both harnesses.
   (`tests/apply.test.ts:239-245`) mirrors it.
 - **`connection.fetch.register`** — `{path, methods, requestBody, fetch} → () => Promise<void>`
   (`client/connection/src/rpc.ts:116-135`; host side `rpc-host.ts:97-99, 140-156`). The plugin's
-  route `STATUS_ROUTE = '/api/dsh-as-mcp/status'` (`src/status.ts`) satisfies
+  route `STATUS_ROUTE = '/api/dsh-mcp-server-pro/status'` (`src/status.ts`) satisfies
   `assertFetchRoute` / `endpointFromPath` (`rpc-host.ts:266-275, 292-303`), including the
-  multi-segment `dsh-as-mcp` spelling. The double returns a sync disposer where the real service
+  multi-segment `dsh-mcp-server-pro` spelling. The double returns a sync disposer where the real service
   returns a Promise (`tests/apply.test.ts:285-289`) — harmless, `ctx.effect` accepts both.
 - **`approval/request` waterfall** — signature `(req: ApprovalRequestEvent, next: () => Promise<ApprovalOutcome>)`
   (`interaction/user-approval/src/types.ts:76-91`). The listener is dispatched through

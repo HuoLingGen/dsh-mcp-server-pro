@@ -8,7 +8,7 @@ DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 
 ## 0.63.2
 
-- **统一插件显示名称并迁移 desktop profile 的 bundle 标识**：聊天侧边栏和设置页统一显示为 DSH MCP Server Pro；将 desktop profile 中原有配置覆盖项从已废弃的 dsh-as-mcp-server 标识迁移到 dsh-mcp-server-pro，保留原端点设置与工具权限策略。
+- **统一插件显示名称并迁移 desktop profile 的 bundle 标识**：聊天侧边栏和设置页统一显示为 DSH MCP Server Pro；将 desktop profile 中原有配置覆盖项从已废弃的 dsh-mcp-server-pro-server 标识迁移到 dsh-mcp-server-pro，保留原端点设置与工具权限策略。
 ## 0.63.1
 
 - **MCP 管理入口迁移到主聊天界面左侧菜单**：新增 `sidebar.panellist` 菜单项及配套的 `main` 面板，替代原先独立的设置页入口。主聊天面板与插件管理页面中的配置单元共用同一 Store 和配置界面。
@@ -17,12 +17,12 @@ DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 
 - **新增可选 OAuth 2.1 授权服务器**：提供 MCP 资源元数据、授权服务器发现、动态客户端注册、授权码 + PKCE S256、使用现有 DSH 令牌的管理员授权确认、绑定 resource 的不透明 Bearer Token，并持久化客户端注册信息。默认关闭；启用后原有静态 Bearer Token 仍可用。不引入网关、隧道、数据库或外部身份提供商依赖。
 - **修复 Windows 测试与文件系统兼容性**：移除 POSIX 临时路径、`/dev/null` 假设和不适用的权限位断言；目录符号链接在 Windows 优先使用 junction，仅在系统权限确实不允许创建链接时跳过该能力测试。
-- **包名与插件标识统一更名为 `dsh-as-mcp-server`**：npm 包名、Cordis bundle id、设置命名空间、MCP server identity 和 stdio 命令均使用新名称。为升级兼容，GitHub 仓库地址、`$DSH_HOME/dsh-as-mcp` token/owned 数据目录、`DSH_AS_MCP_*` 环境变量、status 路由、Bearer realm 和 request-id 前缀保持不变。
+- **包名与插件标识统一更名为 `dsh-mcp-server-pro-server`**：npm 包名、Cordis bundle id、设置命名空间、MCP server identity 和 stdio 命令均使用新名称。为升级兼容，GitHub 仓库地址、`$DSH_HOME/dsh-mcp-server-pro` token/owned 数据目录、`DSH_AS_MCP_*` 环境变量、status 路由、Bearer realm 和 request-id 前缀保持不变。
 - **兼容 DSH 0.3**：适配 Agent 工具注册表与批量执行 API，保留结构化工具错误，隔离不可用的 Agent 注册表，并在不触发模型轮次的前提下记录外部工具执行轨迹。
 
 ## 0.61.1
 
-- **设置面板新增 Claude Code stdio/channel 配置复制块**：HTTP 客户端配置下方多一块 stdio 桥（`--channel`）的配置（`npx -y dsh-as-mcp@<版本> --channel`），以及可复制的 `claude --dangerously-load-development-channels server:dsh` 启动命令和 research preview 注意事项。默认端点不写 `env`；其他回环地址写 `DSH_AS_MCP_URL`；非回环地址再写 `DSH_AS_MCP_TOKEN`（显示掩码、复制真实值、未知时占位符）。版本号在客户端构建时从 `package.json` 注入，未新增路由或 status 字段；仅面板改动，桥与端点不变。
+- **设置面板新增 Claude Code stdio/channel 配置复制块**：HTTP 客户端配置下方多一块 stdio 桥（`--channel`）的配置（`npx -y dsh-mcp-server-pro@<版本> --channel`），以及可复制的 `claude --dangerously-load-development-channels server:dsh` 启动命令和 research preview 注意事项。默认端点不写 `env`；其他回环地址写 `DSH_AS_MCP_URL`；非回环地址再写 `DSH_AS_MCP_TOKEN`（显示掩码、复制真实值、未知时占位符）。版本号在客户端构建时从 `package.json` 注入，未新增路由或 status 字段；仅面板改动，桥与端点不变。
 
 ## 0.61.0
 
@@ -102,7 +102,7 @@ DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 ## 0.52.84
 
 - GitHub 安装指引改为先给「能长期有效的放行方式」：pnpm 按 `<name>@<git url>`（不带 `#<ref>`）匹配 git 依赖的构建，一条 `allowBuilds` 条目就能覆盖之后的所有 commit；原文先让读者抄 pnpm 打印的、钉在 commit 上的 key（`…/tar.gz/<sha>: true`），上游一 push 就失效，每更新一次都得重新手动放行。同时纠正本页两条命令的实际门槛：`github:…` 与 release `.tgz` 都按 tarball 拉取，所以按仓库 URL 放行需要 pnpm ≥11.19.0（11.11.0 只覆盖克隆形式的 git 依赖）；pnpm 10 上该开关叫 `onlyBuiltDependencies`。并新增「不放行构建」的通道：npm 与预构建的 Release 资产，两者都不执行 `prepare`。
-- `tools/check-docs.mjs` 新增漂移检查：只要 `package.json` 还带 `prepare` 且 `lib/` 仍在 `.gitignore` 里，中英两份 README 就必须带上由 manifest 推导出的 key（`dsh-as-mcp@git+https://github.com/xiseliuli/dsh-as-mcp.git`）并点名 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`；改包名或仓库名、或提交 `lib/` 删掉 `prepare`，检查会失败或自动不再要求这段——不会再把一个匹配不上任何东西的 key 留在文档里。这条来自 issue #1：Plugin Hub 1.6.5 自己的 npm 反查没命中本包、回退到 git 通道，pnpm 的构建门禁拦下 `prepare`，而 DSH 只打印通用提示，读者只能自己抄 key。
+- `tools/check-docs.mjs` 新增漂移检查：只要 `package.json` 还带 `prepare` 且 `lib/` 仍在 `.gitignore` 里，中英两份 README 就必须带上由 manifest 推导出的 key（`dsh-mcp-server-pro@git+https://github.com/xiseliuli/dsh-mcp-server-pro.git`）并点名 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`；改包名或仓库名、或提交 `lib/` 删掉 `prepare`，检查会失败或自动不再要求这段——不会再把一个匹配不上任何东西的 key 留在文档里。这条来自 issue #1：Plugin Hub 1.6.5 自己的 npm 反查没命中本包、回退到 git 通道，pnpm 的构建门禁拦下 `prepare`，而 DSH 只打印通用提示，读者只能自己抄 key。
 - 除上述安装说明外无行为变化：构建产物与各工具与 0.52.83 相同，差别只有 MCP `initialize` 宣告的版本号。
 
 ## 0.52.83
@@ -397,7 +397,7 @@ DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 
 ## 0.52.12
 
-- 验证了 README 早已承诺的 `session.scope: "owned"` 重启行为：通过 endpoint 创建的 session 写入 `$DSH_HOME/dsh-as-mcp/owned.json`，杀掉并重启进程后同一 session 仍可读，而另一个 profile 日志中的 session 被以 scope 提示拒绝。
+- 验证了 README 早已承诺的 `session.scope: "owned"` 重启行为：通过 endpoint 创建的 session 写入 `$DSH_HOME/dsh-mcp-server-pro/owned.json`，杀掉并重启进程后同一 session 仍可读，而另一个 profile 日志中的 session 被以 scope 提示拒绝。
 - 事后从真实记录中删除了探测用的 id，并删除了临时 profile。
 
 ## 0.52.11
@@ -775,7 +775,7 @@ DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 
 ## 0.30.1
 
-- `session.scope: "owned"` 现在记住自己创建过什么：新建和 fork 的会话 id 写入 `$DSH_HOME/dsh-as-mcp/owned.json`（`0600`、目录 `0700`、最多 1000 个 id、tmp 加 rename 原子写入），因此归属能跨插件重载或 DSH 重启保留，而不是只存活一个进程。
+- `session.scope: "owned"` 现在记住自己创建过什么：新建和 fork 的会话 id 写入 `$DSH_HOME/dsh-mcp-server-pro/owned.json`（`0600`、目录 `0700`、最多 1000 个 id、tmp 加 rename 原子写入），因此归属能跨插件重载或 DSH 重启保留，而不是只存活一个进程。
 - 记录缺失或损坏时读作"没有任何会话被拥有"，按失败关闭处理，只会隐藏会话；测试现在跑在自己的临时 `DSH_HOME` 下，套件运行不会再写入开发者的真实 `~/.dsh`。
 
 ## 0.30.0
@@ -901,7 +901,7 @@ DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 
 ## 0.20.6
 
-- 401 响应现在携带 `WWW-Authenticate: Bearer realm="dsh-as-mcp"`；没有该质询，标准 MCP 客户端无法判断出示 bearer token 就是解决办法，只会把端点报成不可用而不重试。
+- 401 响应现在携带 `WWW-Authenticate: Bearer realm="dsh-mcp-server-pro"`；没有该质询，标准 MCP 客户端无法判断出示 bearer token 就是解决办法，只会把端点报成不可用而不重试。
 - 验收新增协议契约检查（畸形 JSON 得到解析错误、未知方法得到 method-not-found、缺 token 得到 Bearer 质询、声明超大请求体得到 413）以及模型选择失败检查（错误路由会按名称报出并附已知路由与发现提示）。
 
 ## 0.20.5

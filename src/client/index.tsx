@@ -39,7 +39,7 @@ export const inject = ['slots', 'locale', 'configForms', 'layout']
 const SETTINGS_ENTRY = 'dsh-mcp-server-pro'
 
 /** Where the generated token lives, when the host has not told us otherwise. */
-const FALLBACK_TOKEN_FILE = '~/.dsh/dsh-as-mcp/token'
+const FALLBACK_TOKEN_FILE = '~/.dsh/dsh-mcp-server-pro/token'
 
 /**
  * The Plugins page's keyed seat for a bundle's own configuration.
@@ -74,10 +74,10 @@ function buildStore(ctx: ClientContext): SectionStore {
         throw new Error('dsh-mcp-server-pro: the host refused the settings write')
       }
     },
-    secretIsSet: () => {
+    secretIsSet: (path) => {
       const view = mirror.getSnapshot().view
       const namespace = view?.namespaces.find((entry) => entry.ns === SETTINGS_ENTRY)
-      return namespace?.secrets.some((secret) => secret.path.join('.') === 'auth.token' && secret.set) ?? false
+      return namespace?.secrets.some((secret) => secret.path.join('.') === path && secret.set) ?? false
     },
     readStatus: async () => {
       try {

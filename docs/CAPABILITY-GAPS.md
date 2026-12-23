@@ -1,6 +1,6 @@
-# Capability gaps: what DSH can do that `dsh-as-mcp` cannot reach
+# Capability gaps: what DSH can do that `dsh-mcp-server-pro` cannot reach
 
-**Question.** `dsh-as-mcp` exposes a running DeepSeek Harness as an MCP server with **56 tools** today.
+**Question.** `dsh-mcp-server-pro` exposes a running DeepSeek Harness as an MCP server with **56 tools** today.
 The author wants to know exactly what is missing, what is worth adding, and what should never be added.
 
 **Artifacts**

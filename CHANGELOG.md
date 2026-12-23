@@ -8,7 +8,7 @@ this file stays the authoritative record.
 
 ## 0.63.2
 
-- **Align the visible plugin name and desktop bundle identity.** The chat sidebar and settings page now consistently display DSH MCP Server Pro; the desktop profile's existing configuration override is migrated from the retired dsh-as-mcp-server identity to dsh-mcp-server-pro, preserving its endpoint and tool policy.
+- **Align the visible plugin name and desktop bundle identity.** The chat sidebar and settings page now consistently display DSH MCP Server Pro; the desktop profile's existing configuration override is migrated from the retired dsh-mcp-server-pro-server identity to dsh-mcp-server-pro, preserving its endpoint and tool policy.
 ## 0.63.1
 
 - **Move the MCP management entry into the main chat sidebar.** Adds a `sidebar.panellist` item and its matching `main` panel, replacing the dedicated settings-page entry. The main panel and Plugins-page configuration cell share the same store and configuration surface.
@@ -17,13 +17,13 @@ this file stays the authoritative record.
 
 - **Optional OAuth 2.1 authorization server.** Adds MCP resource metadata, authorization-server discovery, dynamic client registration, authorization-code flow with PKCE S256, explicit operator consent using the existing DSH token, resource-bound opaque bearer tokens and persisted client registrations. The feature is off by default; legacy bearer tokens remain accepted when enabled. No gateway, tunnel, database or external identity-provider dependency is added.
 - **Windows test and filesystem compatibility.** Replaces POSIX-only temporary paths, `/dev/null` assumptions and permission assertions with platform-aware fixtures; directory symlink tests use junctions where available and skip only when the host denies link creation.
-- **Package and plugin identity renamed to `dsh-as-mcp-server`.** The npm package, Cordis bundle id, settings namespace, MCP server identity, and stdio command now use the new name. The existing GitHub repository URL, `$DSH_HOME/dsh-as-mcp` token/ownership storage, `DSH_AS_MCP_*` environment variables, status route, bearer realm, and request-id prefixes remain stable for upgrade compatibility.
+- **Package and plugin identity renamed to `dsh-mcp-server-pro-server`.** The npm package, Cordis bundle id, settings namespace, MCP server identity, and stdio command now use the new name. The existing GitHub repository URL, `$DSH_HOME/dsh-mcp-server-pro` token/ownership storage, `DSH_AS_MCP_*` environment variables, status route, bearer realm, and request-id prefixes remain stable for upgrade compatibility.
 - **DSH 0.3 compatibility.** Adapts the agent-tool registry and execution APIs to the 0.3 host contracts, preserves structured tool errors, isolates unavailable agent registries, and records external tool execution traces without invoking a model turn.
 
 ## 0.61.1
 
 - **Settings panel: Claude Code stdio/channel configuration.** Below the HTTP client configuration the
-  panel now has a second copyable block for the stdio bridge in `--channel` mode (`npx -y dsh-as-mcp@<version>
+  panel now has a second copyable block for the stdio bridge in `--channel` mode (`npx -y dsh-mcp-server-pro@<version>
   --channel`), plus a copyable `claude --dangerously-load-development-channels server:dsh` launch command
   and the research-preview caveats. The default endpoint writes no `env`; another loopback address writes
   `DSH_AS_MCP_URL`; a non-loopback one also writes `DSH_AS_MCP_TOKEN` (shown masked, copied real, placeholder
@@ -416,7 +416,7 @@ this file stays the authoritative record.
 - `tools/check-docs.mjs` now fails when either README's git-install guidance drifts from the
   package's own identity. While `package.json` keeps a `prepare` script and `lib/` stays
   gitignored, both languages must carry the manifest-derived key
-  (`dsh-as-mcp@git+https://github.com/xiseliuli/dsh-as-mcp.git`) and name
+  (`dsh-mcp-server-pro@git+https://github.com/xiseliuli/dsh-mcp-server-pro.git`) and name
   `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`. A package or repository rename, or making the build
   unnecessary, therefore breaks the release check instead of silently leaving readers a key that
   matches nothing. Issue #1 is why this exists: a Plugin Hub 1.6.5 install fell back to the git
@@ -525,7 +525,7 @@ this file stays the authoritative record.
   create real sessions, and a long-lived checkout accumulates thousands of them in
   `$DSH_HOME/sessions`. It removes only sessions it has *positive evidence* the checks created —
   a throwaway workspace key, or a log whose every prompt carries the plugin's own `rpcId`
-  (`dsh-as-mcp-…`) — and never a session with any human prompt, whichever key it is in and
+  (`dsh-mcp-server-pro-…`) — and never a session with any human prompt, whichever key it is in and
   whatever its transcript says; a `user/message` without an `rpcId` counts as human (subagent
   prompts look like that, so check subagents are left as noise rather than guessed at). It also
   never touches a session written to in the last 10 minutes, and never changes anything on a dry
@@ -1150,7 +1150,7 @@ this file stays the authoritative record.
 ## 0.52.12
 
 - Verified the restart behavior README already promised for `session.scope: "owned"`:
-  a session created through the endpoint is written to `$DSH_HOME/dsh-as-mcp/owned.json`,
+  a session created through the endpoint is written to `$DSH_HOME/dsh-mcp-server-pro/owned.json`,
   and after killing and restarting the process the same session was still readable while
   a session from another profile's logs was refused with the scope message. Unit tests
   covered the record's round-trip; this covered the composition. The probe id was removed
@@ -1900,7 +1900,7 @@ this file stays the authoritative record.
 ## 0.30.1
 
 - `session.scope: "owned"` now remembers what it created: created and forked
-  session ids are written to `$DSH_HOME/dsh-as-mcp/owned.json` (`0600`, directory
+  session ids are written to `$DSH_HOME/dsh-mcp-server-pro/owned.json` (`0600`, directory
   `0700`, newest 1000 ids, atomic tmp + rename), so ownership survives a plugin
   reload or DSH restart instead of lasting one process. A missing or corrupt
   record reads as "nothing is owned" — fail-closed, it can only hide sessions.
@@ -2148,7 +2148,7 @@ this file stays the authoritative record.
 
 ## 0.20.6
 
-- A 401 now carries `WWW-Authenticate: Bearer realm="dsh-as-mcp"`. Without the
+- A 401 now carries `WWW-Authenticate: Bearer realm="dsh-mcp-server-pro"`. Without the
   challenge a standard MCP client cannot tell that presenting a bearer token is
   the fix and reports a dead endpoint instead of retrying.
 - Acceptance gained protocol-contract checks (malformed JSON -> parse error,

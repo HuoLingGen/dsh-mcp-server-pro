@@ -7,7 +7,7 @@ import { TokenSource, describeTokenSource, maskToken, resolveToken, tokenMatches
 
 /** Point DSH_HOME at a scratch directory for the duration of one test. */
 function withHome(): string {
-  const home = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-token-'))
+  const home = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-token-'))
   homes.push(home)
   process.env.DSH_HOME = home
   return home
@@ -20,7 +20,7 @@ afterEach(() => {
   for (const home of homes.splice(0)) {
     // Restore write permission before removing, so a chmod-ed case still cleans up.
     try {
-      chmodSync(join(home, 'dsh-as-mcp'), 0o700)
+      chmodSync(join(home, 'dsh-mcp-server-pro'), 0o700)
     } catch {
       // Directory may never have been created.
     }
@@ -36,9 +36,22 @@ describe('resolveToken', () => {
     const resolved = resolveToken('')
     expect(resolved.source).toBe<TokenSource>('generated')
     expect(resolved.token).toMatch(/^[A-Za-z0-9_-]{40,}$/)
-    expect(resolved.file).toBe(join(home, 'dsh-as-mcp', 'token'))
+    expect(resolved.file).toBe(join(home, 'dsh-mcp-server-pro', 'token'))
     expect(readFileSync(resolved.file, 'utf8').trim()).toBe(resolved.token)
     if (process.platform !== 'win32') expect(statSync(resolved.file).mode & 0o777).toBe(0o600)
+  })
+
+  it('generates and reuses an independent OAuth administrator password file', () => {
+    const home = withHome()
+    const oauth = resolveToken('', 'oauth-admin-password')
+    const api = resolveToken('fixed-api-key')
+    expect(oauth.source).toBe<TokenSource>('generated')
+    expect(oauth.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(oauth.file).toBe(join(home, 'dsh-mcp-server-pro', 'oauth-admin-password'))
+    expect(readFileSync(oauth.file, 'utf8').trim()).toBe(oauth.token)
+    expect(resolveToken('', 'oauth-admin-password').token).toBe(oauth.token)
+    expect(api.token).not.toBe(oauth.token)
+    expect(api.file).not.toBe(oauth.file)
   })
 
   it('reuses the token it generated last time', () => {
@@ -54,16 +67,16 @@ describe('resolveToken', () => {
     resolveToken('')
     // The directory holds a credential; the default 0755 would advertise its
     // existence and metadata to every local user even with a 0600 file inside.
-    if (process.platform !== 'win32') expect(statSync(join(home, 'dsh-as-mcp')).mode & 0o777).toBe(0o700)
+    if (process.platform !== 'win32') expect(statSync(join(home, 'dsh-mcp-server-pro')).mode & 0o777).toBe(0o700)
   })
 
   it('does not read or write through a symlink at the token path', (context) => {
     const home = withHome()
-    mkdirSync(join(home, 'dsh-as-mcp'), { recursive: true })
+    mkdirSync(join(home, 'dsh-mcp-server-pro'), { recursive: true })
     const victim = join(home, 'innocent.txt')
     writeFileSync(victim, 'do not touch\n')
     try {
-      symlinkSync(victim, join(home, 'dsh-as-mcp', 'token'))
+      symlinkSync(victim, join(home, 'dsh-mcp-server-pro', 'token'))
     } catch (error) {
       if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes((error as NodeJS.ErrnoException).code ?? '')) context.skip()
       throw error
@@ -145,7 +158,7 @@ describe('tokenMatches', () => {
 })
 
 describe('describeTokenSource', () => {
-  const file = '/home/u/.dsh/dsh-as-mcp/token'
+  const file = '/home/u/.dsh/dsh-mcp-server-pro/token'
 
   it('names the file only for the sources that actually read it', () => {
     expect(describeTokenSource({ source: 'file', file })).toContain(file)

@@ -35,7 +35,7 @@ export const DEFAULT_HTTP = {
 export const DEFAULT_AUTH = { token: '' } as const satisfies AuthConfig
 
 /** {@link OAuthConfig} defaults: OAuth stays off until explicitly configured. */
-export const DEFAULT_OAUTH = { enabled: false, issuer: '' } as const satisfies OAuthConfig
+export const DEFAULT_OAUTH = { enabled: false, issuer: '', adminPassword: '' } as const satisfies OAuthConfig
 
 /** {@link ToolToggles} defaults: every group exposed. */
 export const DEFAULT_TOOLS = {

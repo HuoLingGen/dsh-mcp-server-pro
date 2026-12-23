@@ -19,7 +19,7 @@
  * Configuration (environment variables):
  *   DSH_MCP_SERVER_PRO_URL    endpoint URL, default http://127.0.0.1:8790/mcp
  *   DSH_MCP_SERVER_PRO_TOKEN  bearer token; when unset, read from
- *                     <DSH_HOME>/dsh-as-mcp/token
+ *                     <DSH_HOME>/dsh-mcp-server-pro/token
  *
  * Claude Code channel mode (`--channel`, or DSH_MCP_SERVER_PRO_CHANNEL=1): the bridge
  * declares the `claude/channel` capability and writes one
@@ -61,7 +61,7 @@ function resolveDshHome() {
 
 /** The token file the plugin writes when `auth.token` is left empty. */
 function tokenFilePath() {
-  return join(resolveDshHome(), 'dsh-as-mcp', 'token')
+  return join(resolveDshHome(), 'dsh-mcp-server-pro', 'token')
 }
 
 /** Read the persisted token, or `''` when the plugin has not run yet. */

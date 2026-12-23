@@ -553,10 +553,10 @@ describe('stdio ⇄ HTTP bridge', () => {
     expect(call.content?.[0]?.text ?? '').not.toContain(TOKEN)
   })
 
-  it('reads the token from <DSH_HOME>/dsh-as-mcp/token when no env token is set', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'dsh-as-mcp-home-'))
-    await mkdir(join(home, 'dsh-as-mcp'), { recursive: true })
-    await writeFile(join(home, 'dsh-as-mcp', 'token'), `${TOKEN}\n`, { mode: 0o600 })
+  it('reads the token from <DSH_HOME>/dsh-mcp-server-pro/token when no env token is set', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'dsh-mcp-server-pro-home-'))
+    await mkdir(join(home, 'dsh-mcp-server-pro'), { recursive: true })
+    await writeFile(join(home, 'dsh-mcp-server-pro', 'token'), `${TOKEN}\n`, { mode: 0o600 })
 
     const { stdout, stderr, code } = await runBridge({
       env: { DSH_MCP_SERVER_PRO_URL: url, DSH_HOME: home, DSH_MCP_SERVER_PRO_TOKEN: '' },
@@ -605,9 +605,9 @@ describe('stdio ⇄ HTTP bridge', () => {
 describe('the bridge does not exfiltrate the persisted token', () => {
   /** A scratch DSH_HOME whose token file holds the test token. */
   async function homeWithTokenFile(): Promise<string> {
-    const home = await mkdtemp(join(tmpdir(), 'dsh-as-mcp-home-'))
-    await mkdir(join(home, 'dsh-as-mcp'), { recursive: true })
-    await writeFile(join(home, 'dsh-as-mcp', 'token'), `${TOKEN}\n`, { mode: 0o600 })
+    const home = await mkdtemp(join(tmpdir(), 'dsh-mcp-server-pro-home-'))
+    await mkdir(join(home, 'dsh-mcp-server-pro'), { recursive: true })
+    await writeFile(join(home, 'dsh-mcp-server-pro', 'token'), `${TOKEN}\n`, { mode: 0o600 })
     return home
   }
 

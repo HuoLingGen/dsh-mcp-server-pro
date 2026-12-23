@@ -13,17 +13,17 @@
  * `stop` removes the whole thing.
  *
  * ```bash
- * node tools/isolated-harness.mjs start --tarball /tmp/dsh-as-mcp-0.55.0.tgz
+ * node tools/isolated-harness.mjs start --tarball /tmp/dsh-mcp-server-pro-0.55.0.tgz
  * # { "url": "http://127.0.0.1:PORT/mcp", "token": "...", "home": "...", "pid": 1234 }
  * node tools/isolated-harness.mjs status
  * node tools/isolated-harness.mjs stop
  * ```
  *
- * State lives at `/tmp/dsh-as-mcp-live-harness.json` so separate invocations agree
+ * State lives at `/tmp/dsh-mcp-server-pro-live-harness.json` so separate invocations agree
  * on which instance is current; a second `start` refuses rather than leaking a
  * process. Nothing here is part of the published package.
  *
- * @module dsh-as-mcp/tools/isolated-harness
+ * @module dsh-mcp-server-pro/tools/isolated-harness
  */
 
 import { execFileSync, spawn } from 'node:child_process'
@@ -33,7 +33,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /** The state file every subcommand agrees on. */
-const STATE = join(tmpdir(), 'dsh-as-mcp-live-harness.json')
+const STATE = join(tmpdir(), 'dsh-mcp-server-pro-live-harness.json')
 /** Where the app's own runtime CLI lives. */
 const RUNTIME_CLI = '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh'
 /** The shipped profile template the throwaway profile is created from. */
@@ -122,7 +122,7 @@ async function freePorts() {
 
 /** Read the harness bearer token the plugin generated in the throwaway home. */
 function readToken(home) {
-  return readFileSync(join(home, 'dsh-as-mcp', 'token'), 'utf8').trim()
+  return readFileSync(join(home, 'dsh-mcp-server-pro', 'token'), 'utf8').trim()
 }
 
 /** Whether a TCP port accepts a connection. */
@@ -162,7 +162,7 @@ async function start(options) {
   }
   if (!existsSync(RUNTIME_CLI)) throw new Error(`no DSH runtime CLI at ${RUNTIME_CLI}`)
   const repo = process.cwd()
-  const tarball = options.tarball ?? join(tmpdir(), `dsh-as-mcp-${JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version}.tgz`)
+  const tarball = options.tarball ?? join(tmpdir(), `dsh-mcp-server-pro-${JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version}.tgz`)
   if (!existsSync(tarball)) {
     throw new Error(`no tarball at ${tarball}; run ./node_modules/.bin/tsdown && npm pack --pack-destination /tmp first`)
   }
@@ -199,7 +199,7 @@ async function start(options) {
   writeFileSync(
     join(profileDir, 'cordis.patch.yml'),
     `# Live-verification overlay: a deterministic plugin port for the probe scripts.
-- id: dsh-as-mcp
+- id: dsh-mcp-server-pro
   config:
     http:
       enabled: true

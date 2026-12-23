@@ -1,4 +1,4 @@
-# Worktree integration contract: worktree-per-session for `dsh-as-mcp`
+# Worktree integration contract: worktree-per-session for `dsh-mcp-server-pro`
 
 **Question.** How should this host-side Cordis plugin implement *worktree-per-session* against the
 installed **DeepSeek Harness 0.2.2-rc.1** — a `session_create` that can put the new session in a
@@ -448,7 +448,7 @@ host API; it observes the projection the host publishes.
 | Timing relative to turns | `agent.runMaintenance` / `agent.inject` / inbox holds | which click triggers what |
 | Restore/leave decisions | `ctx.fs.lstat`, `ctx.workingDirectory.get`, git via sandboxed subprocess | confirmation dialogs |
 
-**Do not call `forgePanel` Remotes from `dsh-as-mcp`.** They are an experimental sibling package's
+**Do not call `forgePanel` Remotes from `dsh-mcp-server-pro`.** They are an experimental sibling package's
 surface, take a live `Session` object (not a session id), are UI-shaped (`follow` streams, panel
 state), and their creation is asynchronous (returns before the worktree exists). Mirror the same
 host primitives instead.
@@ -511,7 +511,7 @@ normal profile because the base bundle mounts `working-directory` (`BASE:166-176
 
 ---
 
-## 4. Feasibility inside `dsh-as-mcp`
+## 4. Feasibility inside `dsh-mcp-server-pro`
 
 ### 4.1 Probe, mount, degrade
 
@@ -525,7 +525,7 @@ normal profile because the base bundle mounts `working-directory` (`BASE:166-176
   loader patch that inserts `id: worktree, name: @deepseek-ai/dsh-experimental-worktree` and
   `id: tool-worktree` (`FORGEBUNDLE:1-8`), the package exists in the runtime manifest
   (`RUNTIME.sharedPackages`, 0.2.2-rc.1) and in the `@deepseek-ai/dsh` dependency table, and the
-  desktop profile's own patch file has no `worktree` id at all (it sets `dsh-as-mcp disabled:
+  desktop profile's own patch file has no `worktree` id at all (it sets `dsh-mcp-server-pro disabled:
   false` and one config row per UI/LLM plugin; nothing disables or overrides the inserted worktree
   row). The same bundle also
   nests a second, isolated worktree service inside its `optional-forge-panel` group

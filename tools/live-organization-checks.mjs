@@ -12,13 +12,13 @@
  * Runs against `tools/isolated-harness.mjs start`:
  *
  *   node tools/live-organization-checks.mjs --url http://127.0.0.1:PORT/mcp \
- *     --token-file /tmp/dsh-live-XXXX/dsh-as-mcp/token
+ *     --token-file /tmp/dsh-live-XXXX/dsh-mcp-server-pro/token
  *
  * It creates a throwaway directory, one workspace, one session and two files; the
  * files are removed and the session archived afterwards (the harness has no session
  * delete, and the workspace registration is removed again).
  *
- * @module dsh-as-mcp/tools/live-organization-checks
+ * @module dsh-mcp-server-pro/tools/live-organization-checks
  */
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -51,7 +51,7 @@ function parseArgs(argv) {
 function resolveToken(options) {
   if (options.token !== undefined) return options.token
   const file = options['token-file']
-    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-as-mcp', 'token')
+    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-mcp-server-pro', 'token')
   return readFileSync(file, 'utf8').trim()
 }
 

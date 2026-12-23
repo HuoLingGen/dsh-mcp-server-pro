@@ -140,7 +140,7 @@ Pattern source: `packages/client/ui-settings-general/src/index.ts:20-26`.
 * **Cost flag:** this makes `@deepseek-ai/schemastery` a genuine host dependency. It is published
   (`3.18.4`) **[V]**, and the installed third-party precedent declares it as
   `peerDependencies: {"@deepseek-ai/schemastery": "^3.18.1"}` **[V]**. There is no
-  schemastery-free registration path. `dsh-as-mcp`'s current "zero `@deepseek-ai/*` deps" stance
+  schemastery-free registration path. `dsh-mcp-server-pro`'s current "zero `@deepseek-ai/*` deps" stance
   is therefore **incompatible with hosting a settings namespace**.
 
 ### 2.2 The client half: bind a scope
@@ -742,6 +742,6 @@ value. Everything else is source-verified.
 
 **Not verified empirically:** no third-party client bundle was built, published, or mounted during
 this investigation, and the live Desktop app could not be probed (its HTML returns `forbidden`
-without the browser token). `apply()` of the related `dsh-as-mcp` plugin has still never executed
+without the browser token). `apply()` of the related `dsh-mcp-server-pro` plugin has still never executed
 inside a real DSH process. Treat the artifact format as **verified-by-reading plus
 verified-by-installed-precedent**, not as verified-by-execution.

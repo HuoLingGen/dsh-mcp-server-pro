@@ -13,9 +13,9 @@
  *   because the bridge must fail closed, never allow by omission.
  *
  *   node tools/live-approval-checks.mjs --url http://127.0.0.1:PORT/mcp \
- *     --token-file /tmp/dsh-live-XXXX/dsh-as-mcp/token
+ *     --token-file /tmp/dsh-live-XXXX/dsh-mcp-server-pro/token
  *
- * @module dsh-as-mcp/tools/live-approval-checks
+ * @module dsh-mcp-server-pro/tools/live-approval-checks
  */
 
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -45,7 +45,7 @@ function parseArgs(argv) {
 function resolveToken(options) {
   if (options.token !== undefined) return options.token
   return readFileSync(
-    options['token-file'] ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-as-mcp', 'token'),
+    options['token-file'] ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-mcp-server-pro', 'token'),
     'utf8',
   ).trim()
 }

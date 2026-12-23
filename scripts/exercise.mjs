@@ -24,7 +24,7 @@
  * default:
  *   DSH_MCP_SERVER_PRO_URL    endpoint URL, default http://127.0.0.1:8790/mcp
  *   DSH_MCP_SERVER_PRO_TOKEN  bearer token; otherwise read from
- *                     <DSH_HOME>/dsh-as-mcp/token
+ *                     <DSH_HOME>/dsh-mcp-server-pro/token
  *
  * Exits non-zero on the first failed expectation, after reporting every step.
  *
@@ -117,7 +117,7 @@ let nextId = 1
 let sessionHeader
 
 if (token === undefined) {
-  const path = join(resolveDshHome(), 'dsh-as-mcp', 'token')
+  const path = join(resolveDshHome(), 'dsh-mcp-server-pro', 'token')
   if (existsSync(path)) token = (await readFile(path, 'utf8')).trim()
 }
 

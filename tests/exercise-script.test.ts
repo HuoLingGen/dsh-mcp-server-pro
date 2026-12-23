@@ -58,7 +58,7 @@ describe('scripts/exercise.mjs', { timeout: 30_000, retry: 1 }, () => {
   })
 
   function freshScratchDir(name: string): string {
-    const dir = join(tmpdir(), `dsh-as-mcp-exercise-test-${name}-${process.pid}`)
+    const dir = join(tmpdir(), `dsh-mcp-server-pro-exercise-test-${name}-${process.pid}`)
     scratchDirs.push(dir)
     return dir
   }

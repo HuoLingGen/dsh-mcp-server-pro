@@ -1,6 +1,13 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
+import { execFile } from 'node:child_process'
+import * as http from 'node:http'
 import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https'
+import { BlockList, isIP } from 'node:net'
+import { checkServerIdentity } from 'node:tls'
+import { promisify } from 'node:util'
 import { dirname, join } from 'node:path'
 
 import type { OAuthConfig } from '../config.js'
@@ -23,6 +30,7 @@ interface OAuthClient {
   readonly clientId: string
   readonly clientName: string
   readonly redirectUris: readonly string[]
+  readonly grantTypes: readonly string[]
 }
 
 interface PendingAuthorization {
@@ -43,6 +51,12 @@ interface AccessToken {
   readonly expiresAt: number
 }
 
+interface RefreshToken {
+  readonly clientId: string
+  readonly resource: string
+  readonly expiresAt: number
+}
+
 interface LoginFailures {
   count: number
   startedAt: number
@@ -55,6 +69,8 @@ export interface OAuthServer {
   handle(request: IncomingMessage, response: ServerResponse): Promise<boolean>
   /** Observe settings changes so disabling OAuth revokes issued tokens immediately. */
   syncConfig(): void
+  /** Whether OAuth currently replaces the fixed API-key authentication mode. */
+  isEnabled(): boolean
   /** Validate an issued access token for this MCP resource. */
   validateAccessToken(token: string | undefined): boolean
   /** The RFC 9728 metadata URL advertised in a 401 challenge. */
@@ -85,8 +101,9 @@ function json(response: ServerResponse, status: number, value: unknown): void {
   response.end(body)
 }
 
-function html(response: ServerResponse, status: number, value: string): void {
+function html(response: ServerResponse, status: number, value: string, formActionOrigin?: string): void {
   const body = Buffer.from(value, 'utf8')
+  const formAction = formActionOrigin === undefined ? "'self'" : "'self' " + formActionOrigin
   response.writeHead(status, {
     'content-type': 'text/html; charset=utf-8',
     'content-length': String(body.byteLength),
@@ -94,7 +111,7 @@ function html(response: ServerResponse, status: number, value: string): void {
     pragma: 'no-cache',
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
-    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action " + formAction + "; base-uri 'none'; frame-ancestors 'none'",
   })
   response.end(body)
 }
@@ -151,27 +168,312 @@ function errorPage(message: string): string {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorization failed</title><body><main><h1>Authorization failed</h1><p>${escapeHtml(message)}</p></main></body></html>`
 }
 
+export type CimdClientResolver = (clientId: string) => Promise<OAuthClient>
+
+interface CimdCacheEntry {
+  readonly client?: OAuthClient
+  readonly error?: string
+  readonly expiresAt: number
+}
+
+const CIMD_FETCH_TIMEOUT_MS = 5_000
+const CIMD_MAX_DOCUMENT_BYTES = 64 * 1024
+const CIMD_CACHE_TTL_MS = 60 * 60_000
+const CIMD_NEGATIVE_CACHE_TTL_MS = 60_000
+const MAX_CIMD_CACHE_ENTRIES = 4_096
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000
+const MAX_REFRESH_TOKENS = 2_000
+
+const blockedCimdAddresses = new BlockList()
+const blockedMappedCimdAddresses = new BlockList()
+blockedMappedCimdAddresses.addSubnet('::ffff:0:0', 96, 'ipv6')
+const blockedCimdNetworks: readonly [string, number, 'ipv4' | 'ipv6'][] = [
+  ['0.0.0.0', 8, 'ipv4'], ['10.0.0.0', 8, 'ipv4'], ['100.64.0.0', 10, 'ipv4'],
+  ['127.0.0.0', 8, 'ipv4'], ['169.254.0.0', 16, 'ipv4'], ['172.16.0.0', 12, 'ipv4'],
+  ['192.0.0.0', 24, 'ipv4'], ['192.0.2.0', 24, 'ipv4'], ['192.88.99.0', 24, 'ipv4'],
+  ['192.168.0.0', 16, 'ipv4'], ['198.18.0.0', 15, 'ipv4'], ['198.51.100.0', 24, 'ipv4'],
+  ['203.0.113.0', 24, 'ipv4'], ['224.0.0.0', 4, 'ipv4'], ['240.0.0.0', 4, 'ipv4'],
+  ['::', 128, 'ipv6'], ['::1', 128, 'ipv6'],
+  ['64:ff9b::', 96, 'ipv6'], ['64:ff9b:1::', 48, 'ipv6'], ['100::', 64, 'ipv6'],
+  ['2001:db8::', 32, 'ipv6'], ['fc00::', 7, 'ipv6'],
+  ['fe80::', 10, 'ipv6'], ['ff00::', 8, 'ipv6'],
+]
+for (const [network, prefix, family] of blockedCimdNetworks) {
+  blockedCimdAddresses.addSubnet(network, prefix, family)
+}
+
+export function isPublicCimdAddress(address: string): boolean {
+  const family = isIP(address)
+  if (family === 0) return false
+  // Reject all IPv4-mapped IPv6 spellings rather than let address-family
+  // normalization bypass the IPv4 deny list.
+  if (family === 6 && blockedMappedCimdAddresses.check(address, 'ipv6')) return false
+  return !blockedCimdAddresses.check(address, family === 4 ? 'ipv4' : 'ipv6')
+}
+
+function validCimdDocumentUrl(clientId: string): URL {
+  if (clientId.length > 2_048) throw new Error('invalid CIMD client_id URL')
+  const url = new URL(clientId)
+  if (url.protocol !== 'https:' || url.hostname === '' || url.username !== '' || url.password !== ''
+    || url.hash !== '' || (url.port !== '' && url.port !== '443')) {
+    throw new Error('invalid CIMD client_id URL')
+  }
+  return url
+}
+
+export function validateCimdClientDocument(clientId: string, candidate: unknown): OAuthClient {
+  validCimdDocumentUrl(clientId)
+  if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+    throw new Error('invalid CIMD document')
+  }
+  const value = candidate as Record<string, unknown>
+  if (value.client_id !== clientId) throw new Error('CIMD client_id does not match document URL')
+  const redirectUris = value.redirect_uris
+  if (!Array.isArray(redirectUris) || redirectUris.length === 0 || redirectUris.length > 20
+    || !redirectUris.every((entry) => typeof entry === 'string' && validRedirectUri(entry))) {
+    throw new Error('invalid CIMD redirect_uris')
+  }
+  const legacyAuthMethod = value.token_endpoint_auth_method
+  if (legacyAuthMethod !== undefined && typeof legacyAuthMethod !== 'string') {
+    throw new Error('invalid CIMD token_endpoint_auth_method')
+  }
+  const clientAuthMethods = value.token_endpoint_auth_methods_supported
+  if (clientAuthMethods === undefined) {
+    if (legacyAuthMethod !== undefined && legacyAuthMethod !== 'none') {
+      throw new Error('CIMD client does not support the server token endpoint auth method none')
+    }
+  } else if (!Array.isArray(clientAuthMethods) || !clientAuthMethods.every((method) => typeof method === 'string')
+    || !clientAuthMethods.includes('none')) {
+    throw new Error('CIMD client and server have no common token endpoint auth method')
+  }
+  const rawGrantTypes = value.grant_types === undefined ? ['authorization_code'] : value.grant_types
+  if (!Array.isArray(rawGrantTypes) || !rawGrantTypes.every((entry) => typeof entry === 'string')) {
+    throw new Error('invalid CIMD grant_types')
+  }
+  const grantTypes = [...new Set(rawGrantTypes.filter((entry): entry is string =>
+    entry === 'authorization_code' || entry === 'refresh_token'))]
+  if (!grantTypes.includes('authorization_code')) throw new Error('CIMD document has no supported authorization_code grant_type')
+
+  const rawResponseTypes = value.response_types === undefined ? ['code'] : value.response_types
+  if (!Array.isArray(rawResponseTypes) || !rawResponseTypes.every((entry) => typeof entry === 'string')) {
+    throw new Error('invalid CIMD response_types')
+  }
+  const responseTypes = [...new Set(rawResponseTypes.filter((entry): entry is string => entry === 'code'))]
+  if (responseTypes.length === 0) throw new Error('CIMD document has no supported response_type')
+
+  const clientName = typeof value.client_name === 'string' && value.client_name.trim() !== ''
+    ? value.client_name.trim().slice(0, 120)
+    : 'CIMD client'
+  return { clientId, clientName, redirectUris: redirectUris as string[], grantTypes }
+}
+
+const execFileAsync = promisify(execFile)
+let cimdProxyEnvironmentPromise: Promise<NodeJS.ProcessEnv> | undefined
+
+async function loadCimdProxyEnvironment(): Promise<NodeJS.ProcessEnv> {
+  const environment: NodeJS.ProcessEnv = { ...process.env }
+  if (environment.HTTPS_PROXY || environment.https_proxy || environment.ALL_PROXY || environment.all_proxy
+    || process.platform !== 'win32') return environment
+
+  try {
+    const { stdout } = await execFileAsync('reg.exe', [
+      'query',
+      'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
+    ], { windowsHide: true, timeout: 2_000, maxBuffer: 8 * 1024 })
+    if (!/^\s*ProxyEnable\s+REG_DWORD\s+0x1\s*$/im.test(stdout)) return environment
+    const proxyServer = /^\s*ProxyServer\s+REG_SZ\s+(.+?)\s*$/im.exec(stdout)?.[1]?.trim()
+    if (!proxyServer) return environment
+
+    const entries = proxyServer.split(';').map((entry) => entry.trim()).filter(Boolean)
+    const hasSchemes = entries.some((entry) => entry.includes('='))
+    const selected = hasSchemes
+      ? entries.find((entry) => /^https=/i.test(entry))?.replace(/^https=/i, '')
+      : entries[0]
+    if (!selected) return environment
+    const proxyUrl = /^https?:\/\//i.test(selected) ? selected : `http://${selected}`
+    const parsedProxy = new URL(proxyUrl)
+    if (parsedProxy.protocol !== 'http:' && parsedProxy.protocol !== 'https:') return environment
+    environment.HTTPS_PROXY = proxyUrl
+
+    const proxyOverride = /^\s*ProxyOverride\s+REG_SZ\s+(.+?)\s*$/im.exec(stdout)?.[1]?.trim()
+    if (proxyOverride) {
+      const existing = environment.NO_PROXY ?? environment.no_proxy ?? ''
+      environment.NO_PROXY = [existing, proxyOverride.split(';').filter(Boolean).join(',')].filter(Boolean).join(',')
+    }
+  } catch {
+    // Registry access is best-effort; explicit proxy environment variables still work.
+  }
+  return environment
+}
+
+function getCimdProxyEnvironment(): Promise<NodeJS.ProcessEnv> {
+  cimdProxyEnvironmentPromise ??= loadCimdProxyEnvironment()
+  return cimdProxyEnvironmentPromise
+}
+
+function supportsProxyEnvAgent(): boolean {
+  return typeof (http as unknown as { setGlobalProxyFromEnv?: unknown }).setGlobalProxyFromEnv === 'function'
+}
+
+export function shouldUseCimdProxy(hostname: string, environment: NodeJS.ProcessEnv): boolean {
+  if (!(environment.HTTPS_PROXY || environment.https_proxy || environment.ALL_PROXY || environment.all_proxy)) {
+    return false
+  }
+  const host = hostname.toLowerCase().replace(/\.$/, '')
+  const noProxy = environment.NO_PROXY ?? environment.no_proxy ?? ''
+  for (const rawEntry of noProxy.split(/[,\s]+/)) {
+    if (rawEntry === '') continue
+    let pattern = rawEntry.toLowerCase()
+    if (pattern === '*') return false
+    if (pattern === '<local>') {
+      if (!host.includes('.')) return false
+      continue
+    }
+    const colon = pattern.lastIndexOf(':')
+    if (colon > 0 && pattern.indexOf(':') === colon && /^\d+$/.test(pattern.slice(colon + 1))) {
+      if (pattern.slice(colon + 1) !== '443') continue
+      pattern = pattern.slice(0, colon)
+    }
+    if (pattern.endsWith('.*') && host.startsWith(pattern.slice(0, -1))) return false
+    const suffix = pattern.replace(/^\*\./, '').replace(/^\./, '')
+    if (host === suffix || host.endsWith('.' + suffix)) return false
+  }
+  return true
+}
+
+async function fetchCimdDocument(clientId: string): Promise<OAuthClient> {
+  const url = validCimdDocumentUrl(clientId)
+  const hostname = url.hostname.replaceAll('[', '').replaceAll(']', '')
+  const addresses = await lookup(hostname, { all: true, verbatim: true })
+  // Some resolvers return a special-use AAAA alongside a valid public A record.
+  // Never connect to a non-public result, but do not reject the usable public ones.
+  const publicAddresses = addresses.filter(({ address }) => isPublicCimdAddress(address))
+  if (publicAddresses.length === 0) throw new Error('CIMD host has no public IP address')
+  const proxyEnvironment = await getCimdProxyEnvironment()
+  const useProxy = supportsProxyEnvAgent() && shouldUseCimdProxy(hostname, proxyEnvironment)
+  // A configured proxy resolves the hostname itself. Require every locally
+  // resolved address to be public before delegating that lookup to the proxy.
+  if (useProxy && publicAddresses.length !== addresses.length) {
+    throw new Error('CIMD host has a non-public DNS result while using a proxy')
+  }
+  const address = publicAddresses[0]!
+  const targetHostname = useProxy ? hostname : address.address
+  const targetFamily = useProxy ? undefined : address.family
+  const proxyAgentEnvironment = { ...proxyEnvironment, NO_PROXY: '', no_proxy: '' }
+  const agent = useProxy
+    ? new HttpsAgent({ proxyEnv: proxyAgentEnvironment } as ConstructorParameters<typeof HttpsAgent>[0])
+    : new HttpsAgent()
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(new Error('CIMD fetch timed out')), CIMD_FETCH_TIMEOUT_MS)
+  let body: Buffer
+  try {
+    body = await new Promise<Buffer>((resolve, reject) => {
+      const request = httpsRequest({
+        hostname: targetHostname,
+        family: targetFamily,
+        port: 443,
+        method: 'GET',
+        path: `${url.pathname}${url.search}`,
+        servername: isIP(hostname) === 0 ? hostname : undefined,
+        headers: { host: url.host, accept: 'application/json' },
+        rejectUnauthorized: true,
+        checkServerIdentity: (_hostname, certificate) => checkServerIdentity(hostname, certificate),
+        agent,
+        signal: controller.signal,
+      }, (response) => {
+        if (response.statusCode !== 200) {
+          response.resume()
+          reject(new Error(`CIMD fetch returned HTTP ${response.statusCode ?? 'unknown'}`))
+          return
+        }
+        const chunks: Buffer[] = []
+        let size = 0
+        response.on('data', (chunk: Buffer | string) => {
+          const bytes = Buffer.from(chunk)
+          size += bytes.byteLength
+          if (size > CIMD_MAX_DOCUMENT_BYTES) {
+            request.destroy(new Error('CIMD document exceeds the size limit'))
+            return
+          }
+          chunks.push(bytes)
+        })
+        response.once('end', () => resolve(Buffer.concat(chunks)))
+        response.once('error', reject)
+      })
+      request.once('error', reject)
+      request.end()
+    })  } finally {
+    clearTimeout(timeout)
+    agent.destroy()
+  }
+  let document: unknown
+  try {
+    document = JSON.parse(body.toString('utf8'))
+  } catch {
+    throw new Error('CIMD document is not valid JSON')
+  }
+  return validateCimdClientDocument(clientId, document)
+}
+
+const cimdCache = new Map<string, CimdCacheEntry>()
+const cimdInflight = new Map<string, Promise<OAuthClient>>()
+
+export async function resolveCimdClientDocument(clientId: string): Promise<OAuthClient> {
+  const now = Date.now()
+  const cached = cimdCache.get(clientId)
+  if (cached !== undefined && cached.expiresAt > now) {
+    if (cached.client !== undefined) return cached.client
+    throw new Error(cached.error ?? 'CIMD resolution failed')
+  }
+  const inflight = cimdInflight.get(clientId)
+  if (inflight !== undefined) return await inflight
+
+  const pending = fetchCimdDocument(clientId)
+  cimdInflight.set(clientId, pending)
+  try {
+    const client = await pending
+    cimdCache.set(clientId, { client, expiresAt: Date.now() + CIMD_CACHE_TTL_MS })
+    return client
+  } catch (error) {
+    cimdCache.set(clientId, {
+      error: error instanceof Error ? error.message : 'CIMD resolution failed',
+      expiresAt: Date.now() + CIMD_NEGATIVE_CACHE_TTL_MS,
+    })
+    throw error
+  } finally {
+    cimdInflight.delete(clientId)
+    while (cimdCache.size > MAX_CIMD_CACHE_ENTRIES) {
+      const oldest = cimdCache.keys().next().value as string | undefined
+      if (oldest === undefined) break
+      cimdCache.delete(oldest)
+    }
+  }
+}
+
 /**
  * A deliberately small, single-operator OAuth 2.1 authorization server for the
  * MCP endpoint. It keeps the protocol state in memory: a DSH restart invalidates
  * issued access tokens and clients can simply authorize again. No proxy, tunnel,
  * database, external identity provider or hand-written cryptography is required.
  *
- * The operator authenticates on the consent page with the existing DSH endpoint
- * secret. The MCP endpoint continues accepting that legacy secret as well.
+ * The operator authenticates on the consent page with a dedicated OAuth admin
+ * password. MCP endpoint authentication is handled separately by the HTTP layer.
  */
 export function createOAuthServer(input: {
   readonly getConfig: () => { readonly oauth: OAuthConfig; readonly http: { readonly path: string } }
-  readonly getOperatorToken: () => string
+  readonly getOperatorPassword: () => string
   /** Override the DSH_HOME client registry path in tests or embedded hosts. */
   readonly clientStorePath?: string
   readonly onPersistenceError?: (error: unknown) => void
+  /** Override CIMD resolution in tests or embedded hosts. */
+  readonly resolveCimdClient?: CimdClientResolver
 }): OAuthServer {
   const clients = new Map<string, OAuthClient>()
-  const clientStoreFile = input.clientStorePath ?? join(resolveDshHome(), 'dsh-as-mcp', 'oauth-clients.json')
+  const clientStoreFile = input.clientStorePath ?? join(resolveDshHome(), 'dsh-mcp-server-pro', 'oauth-clients.json')
   const pending = new Map<string, PendingAuthorization>()
   const codes = new Map<string, AuthorizationCode>()
   const accessTokens = new Map<string, AccessToken>()
+  const refreshTokens = new Map<string, RefreshToken>()
   const loginFailures = new Map<string, LoginFailures>()
   const registrationAttempts = new Map<string, LoginFailures>()
   let lastIdentity = ''
@@ -187,19 +489,36 @@ export function createOAuthServer(input: {
       for (const candidate of parsed) {
         if (typeof candidate !== 'object' || candidate === null) continue
         const value = candidate as Record<string, unknown>
+        const grantTypes = value.grantTypes === undefined ? ['authorization_code'] : value.grantTypes
         if (typeof value.clientId !== 'string' || !/^[A-Za-z0-9_-]{20,}$/.test(value.clientId)
           || typeof value.clientName !== 'string' || !Array.isArray(value.redirectUris)
-          || value.redirectUris.length === 0 || !value.redirectUris.every((uri) => typeof uri === 'string' && validRedirectUri(uri))) continue
+          || value.redirectUris.length === 0 || !value.redirectUris.every((uri) => typeof uri === 'string' && validRedirectUri(uri))
+          || !Array.isArray(grantTypes) || grantTypes.length === 0
+          || !grantTypes.every((grant) => grant === 'authorization_code' || grant === 'refresh_token')) continue
         clients.set(value.clientId, {
           clientId: value.clientId,
           clientName: value.clientName.slice(0, 120),
           redirectUris: value.redirectUris as string[],
+          grantTypes: grantTypes as string[],
         })
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') input.onPersistenceError?.(error)
     }
   })()
+
+  const resolveClient = async (clientId: string): Promise<OAuthClient | undefined> => {
+    const registered = clients.get(clientId)
+    if (registered !== undefined) return registered
+    if (!clientId.toLowerCase().startsWith('https://')) return undefined
+    try {
+      const resolver = input.resolveCimdClient ?? resolveCimdClientDocument
+      const resolved = await resolver(clientId)
+      return resolved.clientId === clientId ? resolved : undefined
+    } catch {
+      return undefined
+    }
+  }
 
   const persistClients = (): Promise<void> => {
     const snapshot = JSON.stringify([...clients.values()], null, 2)
@@ -242,6 +561,7 @@ export function createOAuthServer(input: {
       pending.clear()
       codes.clear()
       accessTokens.clear()
+      refreshTokens.clear()
       loginFailures.clear()
     }
     wasEnabled = current.enabled
@@ -283,17 +603,18 @@ export function createOAuthServer(input: {
     token_endpoint: `${issuer}/oauth/token`,
     registration_endpoint: `${issuer}/oauth/register`,
     response_types_supported: ['code'],
-    grant_types_supported: ['authorization_code'],
+    grant_types_supported: ['authorization_code', 'refresh_token'],
     token_endpoint_auth_methods_supported: ['none'],
     code_challenge_methods_supported: ['S256'],
     authorization_response_iss_parameter_supported: true,
-    client_id_metadata_document_supported: false,
+    client_id_metadata_document_supported: true,
   })
 
   const cleanup = (now: number): void => {
     for (const [key, value] of pending) if (value.expiresAt <= now) pending.delete(key)
     for (const [key, value] of codes) if (value.expiresAt <= now) codes.delete(key)
     for (const [key, value] of accessTokens) if (value.expiresAt <= now) accessTokens.delete(key)
+    for (const [key, value] of refreshTokens) if (value.expiresAt <= now) refreshTokens.delete(key)
     for (const [key, value] of loginFailures) {
       if (now - value.startedAt >= LOGIN_WINDOW_MS) loginFailures.delete(key)
     }
@@ -330,6 +651,11 @@ export function createOAuthServer(input: {
       if (oldest === undefined) break
       accessTokens.delete(oldest)
     }
+    while (refreshTokens.size > MAX_REFRESH_TOKENS) {
+      const oldest = refreshTokens.keys().next().value as string | undefined
+      if (oldest === undefined) break
+      refreshTokens.delete(oldest)
+    }
   }
 
   const issueClient = (body: unknown): OAuthClient => {
@@ -342,8 +668,11 @@ export function createOAuthServer(input: {
       || !redirectUris.every((entry) => typeof entry === 'string' && validRedirectUri(entry))) {
       throw new Error('invalid_redirect_uri')
     }
-    if (value.grant_types !== undefined
-      && (!Array.isArray(value.grant_types) || value.grant_types.length !== 1 || value.grant_types[0] !== 'authorization_code')) {
+    const grantTypes = value.grant_types === undefined ? ['authorization_code'] : value.grant_types
+    if (!Array.isArray(grantTypes) || grantTypes.length === 0 || grantTypes.length > 2
+      || !grantTypes.includes('authorization_code')
+      || !grantTypes.every((grant) => grant === 'authorization_code' || grant === 'refresh_token')
+      || new Set(grantTypes).size !== grantTypes.length) {
       throw new Error('invalid_client_metadata')
     }
     if (value.response_types !== undefined
@@ -357,7 +686,7 @@ export function createOAuthServer(input: {
     const clientName = typeof value.client_name === 'string' && value.client_name.trim() !== ''
       ? value.client_name.trim().slice(0, 120)
       : 'MCP client'
-    const client = { clientId, clientName, redirectUris: redirectUris as string[] }
+    const client = { clientId, clientName, redirectUris: redirectUris as string[], grantTypes: grantTypes as string[] }
     clients.set(clientId, client)
     cleanup(Date.now())
     return client
@@ -395,7 +724,7 @@ export function createOAuthServer(input: {
         client_id: client.clientId,
         client_name: client.clientName,
         redirect_uris: client.redirectUris,
-        grant_types: ['authorization_code'],
+        grant_types: client.grantTypes,
         response_types: ['code'],
         token_endpoint_auth_method: 'none',
       })
@@ -413,8 +742,9 @@ export function createOAuthServer(input: {
       const challenge = url.searchParams.get('code_challenge') ?? ''
       const method = url.searchParams.get('code_challenge_method')
       const requestedResource = url.searchParams.get('resource') ?? ''
-      const client = clients.get(clientId)
+      const client = await resolveClient(clientId)
       if (url.searchParams.get('response_type') !== 'code' || client === undefined
+        || !client.grantTypes.includes('authorization_code')
         || !client.redirectUris.includes(redirectUri) || state.length === 0 || state.length > 1_024
         || method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(challenge)
         || requestedResource !== resource) {
@@ -440,9 +770,9 @@ export function createOAuthServer(input: {
 <p><small>Redirect URI: ${escapeHtml(redirectUri)}</small></p>
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="nonce" value="${escapeHtml(nonce)}">
-<label for="password">DSH endpoint token</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<label for="password">OAuth administrator password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
 <p><label><input type="checkbox" name="consent" value="yes" required> I approve this client accessing the MCP tools available to this endpoint.</label></p>
-<button type="submit">Authorize</button></form></main></html>`)
+<button type="submit">Authorize</button></form></main></html>`, new URL(issuer).origin)
     }
     if (request.method !== 'POST') return noMethod(response, 'GET, POST')
     const origin = request.headers.origin
@@ -454,7 +784,6 @@ export function createOAuthServer(input: {
     const form = new URLSearchParams(body)
     const nonce = form.get('nonce') ?? ''
     const authorization = pending.get(nonce)
-    pending.delete(nonce)
     if (authorization === undefined || authorization.expiresAt <= Date.now()) {
       return html(response, 400, errorPage('This authorization request has expired. Start again from your MCP client.'))
     }
@@ -464,7 +793,7 @@ export function createOAuthServer(input: {
     if (failures !== undefined && now - failures.startedAt < LOGIN_WINDOW_MS && failures.count >= MAX_LOGIN_FAILURES) {
       return html(response, 429, errorPage('Too many failed attempts. Wait 15 minutes and try again.'))
     }
-    if (form.get('consent') !== 'yes' || !sameSecret(input.getOperatorToken(), form.get('password') ?? '')) {
+    if (form.get('consent') !== 'yes' || !sameSecret(input.getOperatorPassword(), form.get('password') ?? '')) {
       const current = failures !== undefined && now - failures.startedAt < LOGIN_WINDOW_MS
         ? failures
         : { count: 0, startedAt: now }
@@ -474,7 +803,11 @@ export function createOAuthServer(input: {
       return html(response, 401, errorPage('The token was not accepted or consent was not granted.'))
     }
     loginFailures.delete(address)
-    const client = clients.get(authorization.clientId)
+    // Keep the consent transaction available after a rejected password/consent
+    // attempt so the operator can correct the input without restarting OAuth.
+    // Consume it only after credentials have been accepted, before async work.
+    pending.delete(nonce)
+    const client = await resolveClient(authorization.clientId)
     if (client === undefined || !client.redirectUris.includes(authorization.redirectUri)) {
       return html(response, 400, errorPage('The client registration is no longer available.'))
     }
@@ -494,11 +827,45 @@ export function createOAuthServer(input: {
     const body = await readBody(request)
     if (body === undefined) return json(response, 413, { error: 'invalid_request' })
     const form = new URLSearchParams(body)
-    if (form.get('grant_type') !== 'authorization_code') return json(response, 400, { error: 'unsupported_grant_type' })
+    const grantType = form.get('grant_type') ?? ''
+    if (grantType !== 'authorization_code' && grantType !== 'refresh_token') {
+      return json(response, 400, { error: 'unsupported_grant_type' })
+    }
+    const clientId = form.get('client_id') ?? ''
+    const client = await resolveClient(clientId)
+    if (client === undefined) return json(response, 400, { error: 'invalid_client' })
+
+    if (grantType === 'refresh_token') {
+      const presentedRefreshToken = form.get('refresh_token') ?? ''
+      const saved = refreshTokens.get(presentedRefreshToken)
+      if (!client.grantTypes.includes('refresh_token') || saved === undefined
+        || saved.expiresAt <= Date.now() || saved.clientId !== clientId
+        || saved.resource !== resource || form.get('resource') !== resource) {
+        return json(response, 400, { error: 'invalid_grant' })
+      }
+      refreshTokens.delete(presentedRefreshToken)
+      const now = Date.now()
+      cleanup(now)
+      const accessToken = randomId()
+      const nextRefreshToken = randomId()
+      accessTokens.set(accessToken, { resource, expiresAt: now + ACCESS_TOKEN_TTL_MS })
+      refreshTokens.set(nextRefreshToken, {
+        clientId,
+        resource,
+        expiresAt: now + REFRESH_TOKEN_TTL_MS,
+      })
+      cleanup(now)
+      return json(response, 200, {
+        access_token: accessToken,
+        token_type: 'Bearer',
+        expires_in: ACCESS_TOKEN_TTL_MS / 1_000,
+        refresh_token: nextRefreshToken,
+      })
+    }
+
     const code = form.get('code') ?? ''
     const authorization = codes.get(code)
     codes.delete(code)
-    const clientId = form.get('client_id') ?? ''
     const redirectUri = form.get('redirect_uri') ?? ''
     const verifier = form.get('code_verifier') ?? ''
     const requestedResource = form.get('resource') ?? ''
@@ -508,8 +875,7 @@ export function createOAuthServer(input: {
       || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
       return json(response, 400, { error: 'invalid_grant' })
     }
-    const client = clients.get(clientId)
-    if (client === undefined || !client.redirectUris.includes(redirectUri)) {
+    if (!client.grantTypes.includes('authorization_code') || !client.redirectUris.includes(redirectUri)) {
       return json(response, 400, { error: 'invalid_client' })
     }
     const challenge = createHash('sha256').update(verifier).digest('base64url')
@@ -518,14 +884,23 @@ export function createOAuthServer(input: {
     cleanup(now)
     const accessToken = randomId()
     accessTokens.set(accessToken, { resource, expiresAt: now + ACCESS_TOKEN_TTL_MS })
-    cleanup(now)
-    json(response, 200, {
+    const tokenResponse: Record<string, unknown> = {
       access_token: accessToken,
       token_type: 'Bearer',
       expires_in: ACCESS_TOKEN_TTL_MS / 1_000,
-    })
+    }
+    if (client.grantTypes.includes('refresh_token')) {
+      const refreshToken = randomId()
+      refreshTokens.set(refreshToken, {
+        clientId,
+        resource,
+        expiresAt: now + REFRESH_TOKEN_TTL_MS,
+      })
+      tokenResponse.refresh_token = refreshToken
+    }
+    cleanup(now)
+    json(response, 200, tokenResponse)
   }
-
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     const pathname = (request.url ?? '/').split('?')[0] ?? '/'
     if (!isReservedPath(pathname)) return false
@@ -566,6 +941,7 @@ export function createOAuthServer(input: {
     isReservedPath,
     handle,
     syncConfig: () => { syncState() },
+    isEnabled: () => syncState().enabled,
     validateAccessToken: (token) => {
       const current = syncState()
       if (!current.enabled || token === undefined || token === '') return false

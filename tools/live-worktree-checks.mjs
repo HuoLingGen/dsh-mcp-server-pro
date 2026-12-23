@@ -17,10 +17,10 @@
  *
  * Usage:
  *   node tools/live-worktree-checks.mjs --url http://127.0.0.1:8790/mcp
- *   node tools/live-worktree-checks.mjs --url <url> --token-file ~/.dsh/dsh-as-mcp/token
+ *   node tools/live-worktree-checks.mjs --url <url> --token-file ~/.dsh/dsh-mcp-server-pro/token
  *   node tools/live-worktree-checks.mjs --url <url> --repo /tmp/existing-checkout --keep
  *
- * @module dsh-as-mcp/tools/live-worktree-checks
+ * @module dsh-mcp-server-pro/tools/live-worktree-checks
  */
 
 import { execFileSync } from 'node:child_process'
@@ -63,7 +63,7 @@ function parseArgs(argv) {
 function resolveToken(options) {
   if (options.token !== undefined) return options.token
   const file = options['token-file']
-    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-as-mcp', 'token')
+    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-mcp-server-pro', 'token')
   return readFileSync(file, 'utf8').trim()
 }
 

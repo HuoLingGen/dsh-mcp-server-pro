@@ -12,7 +12,7 @@
  * say anything, but the set of rows must equal the set of tools the code
  * registers, with no duplicate rows in either language.
  *
- * @module dsh-as-mcp/tools/check-docs
+ * @module dsh-mcp-server-pro/tools/check-docs
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -242,7 +242,7 @@ const renderDefault = (value) => (typeof value === 'string' ? value : String(val
 const sampleExpectations = [
   ['http.enabled', 'DEFAULT_HTTP'], ['http.host', 'DEFAULT_HTTP'], ['http.port', 'DEFAULT_HTTP'],
   ['http.path', 'DEFAULT_HTTP'], ['http.mountOnWebServer', 'DEFAULT_HTTP'],
-  ['oauth.enabled', 'DEFAULT_OAUTH'], ['oauth.issuer', 'DEFAULT_OAUTH'],
+  ['oauth.enabled', 'DEFAULT_OAUTH'], ['oauth.issuer', 'DEFAULT_OAUTH'], ['oauth.adminPassword', 'DEFAULT_OAUTH'],
   ['tools.workspace', 'DEFAULT_TOOLS'], ['tools.session', 'DEFAULT_TOOLS'], ['tools.files', 'DEFAULT_TOOLS'],
   ['tools.shell', 'DEFAULT_TOOLS'], ['tools.agentTools', 'DEFAULT_TOOLS'], ['tools.usage', 'DEFAULT_TOOLS'],
   ['session.agentPreset', 'DEFAULT_SESSION'], ['session.provider', 'DEFAULT_SESSION'],

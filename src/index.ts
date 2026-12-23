@@ -123,6 +123,9 @@ export function apply(ctx: Context, config: unknown): void {
   // The configured/file token is resolved once: it is the fallback whenever the
   // effective configuration pins no token of its own.
   const fallbackToken = resolveToken(entry.auth.token)
+  // Created lazily when the settings panel or OAuth consent flow needs it.
+  // OAuth consent uses its own credential file and never falls back to auth.token.
+  let fallbackOAuthAdminPassword: ReturnType<typeof resolveToken> | undefined
 
   let listener: EndpointHandle | undefined
   let unmountFromWebServer: (() => void) | undefined
@@ -167,9 +170,19 @@ export function apply(ctx: Context, config: unknown): void {
     return { token: fallbackToken.token, source: fallbackToken.source, file: fallbackToken.file }
   }
 
+  const effectiveOAuthAdminPassword = (): { token: string; source: string; file: string } => {
+    const configured = optional(getConfig().oauth.adminPassword)
+    if (configured !== undefined) {
+      return { token: configured, source: settings.available() ? 'settings' : 'config', file: resolveToken(configured, 'oauth-admin-password').file }
+    }
+    fallbackOAuthAdminPassword ??= resolveToken('', 'oauth-admin-password')
+    return { token: fallbackOAuthAdminPassword.token, source: fallbackOAuthAdminPassword.source, file: fallbackOAuthAdminPassword.file }
+  }
+
   const status = (): EndpointStatus => {
     const current = getConfig()
     const credential = effectiveToken()
+    const oauthCredential = effectiveOAuthAdminPassword()
     // What to report when nothing is listening depends on where the endpoint
     // actually lives: mounted on the DSH web server it is reachable only at
     // `<path>` there — the web server's host and port are not ours to know —
@@ -186,6 +199,8 @@ export function apply(ctx: Context, config: unknown): void {
       error: listenError,
       tokenSource: credential.source,
       token: credential.token,
+      oauthAdminPassword: oauthCredential.token,
+      oauthAdminPasswordSource: oauthCredential.source,
       settingsRegistered: settings.available(),
       tokenFile: fallbackToken.file,
       enabledToolGroups: Object.entries(current.tools)
@@ -270,7 +285,7 @@ export function apply(ctx: Context, config: unknown): void {
   const deps: ToolDeps = { driver, getConfig, connection, status, log, feeds, approvals }
   const oauth = createOAuthServer({
     getConfig,
-    getOperatorToken: () => effectiveToken().token,
+    getOperatorPassword: () => effectiveOAuthAdminPassword().token,
     onPersistenceError: (error) => log.warn(
       '[dsh-mcp-server-pro] OAuth client registry persistence warning: %s',
       error instanceof Error ? error.message : String(error),

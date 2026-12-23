@@ -69,7 +69,7 @@ export interface HttpConfig {
 /** Bearer-token admission for every request the endpoint serves. */
 export interface AuthConfig {
   /**
-   * Shared secret. When empty the plugin reads `$DSH_HOME/dsh-as-mcp/token`,
+   * Shared secret. When empty the plugin reads `$DSH_HOME/dsh-mcp-server-pro/token`,
    * generating and persisting a fresh token when that file is absent.
    */
   token: string
@@ -81,6 +81,8 @@ export interface OAuthConfig {
   enabled: boolean
   /** Public base URL (origin only) clients use to reach this MCP server. */
   issuer: string
+  /** Independent write-only operator password for the OAuth consent page. */
+  adminPassword: string
 }
 
 /** Per-capability tool toggles, so an operator can narrow the exposed surface. */
@@ -100,7 +102,7 @@ export interface ToolToggles {
    * directly, without spending a model turn to decide to call them.
    */
   agentTools: boolean
-  /** Record external MCP tool calls in the session transcript and expose dsh_print_message. */
+  /** Record external MCP tool calls in the session transcript and expose session_add_text_message. */
   trace: boolean
   /**
    * `session_usage`, plus the per-turn and cumulative usage blocks every
@@ -410,7 +412,7 @@ export function normalizeConfig(input: unknown = {}): Config {
   rejectUnknown(auth, ['token'], 'auth', issues)
 
   const oauth = section(root, 'oauth', 'oauth', issues)
-  rejectUnknown(oauth, ['enabled', 'issuer'], 'oauth', issues)
+  rejectUnknown(oauth, ['enabled', 'issuer', 'adminPassword'], 'oauth', issues)
 
   const tools = section(root, 'tools', 'tools', issues)
   rejectUnknown(tools, ['workspace', 'session', 'sessionPrompt', 'files', 'shell', 'agentTools', 'trace', 'usage'], 'tools', issues)
@@ -450,6 +452,7 @@ export function normalizeConfig(input: unknown = {}): Config {
     oauth: {
       enabled: bool(oauth, 'enabled', fallback.oauth.enabled, 'oauth', issues),
       issuer: str(oauth, 'issuer', fallback.oauth.issuer, 'oauth', issues).trim().replace(/\/$/, ''),
+      adminPassword: str(oauth, 'adminPassword', fallback.oauth.adminPassword, 'oauth', issues),
     },
     tools: {
       workspace: bool(tools, 'workspace', fallback.tools.workspace, 'tools', issues),
@@ -506,6 +509,9 @@ export function normalizeConfig(input: unknown = {}): Config {
   }
 
   if (config.oauth.enabled) {
+    if (config.oauth.adminPassword.trim() !== '' && config.oauth.adminPassword.trim().length < 12) {
+      issues.push('oauth.adminPassword must be empty (to use the generated password) or at least 12 characters')
+    }
     if (!config.http.enabled && !config.http.mountOnWebServer) {
       issues.push('oauth.enabled requires http.enabled or http.mountOnWebServer')
     }
@@ -568,13 +574,15 @@ export const Config = Schema.object({
     // No `.default('')`: see the module doc. An absent value is what tells the
     // settings panel that no token is pinned.
     token: Schema.string().role('secret').volatile()
-      .description('Pin the bearer token. Empty reads $DSH_HOME/dsh-as-mcp/token.'),
+      .description('Pin the bearer token. Empty reads $DSH_HOME/dsh-mcp-server-pro/token.'),
   }).description('Bearer-token admission.'),
   oauth: Schema.object({
     enabled: Schema.boolean().default(false).volatile()
       .description('Enable the optional OAuth 2.1 authorization-code + PKCE surface.'),
     issuer: Schema.string().default('').volatile()
       .description('Public base URL (origin only), HTTPS except localhost; required when OAuth is enabled.'),
+    adminPassword: Schema.string().role('secret').volatile()
+      .description('Independent write-only password for approving OAuth clients; minimum 12 characters.'),
   }).description('Optional OAuth 2.1 authentication.'),
   tools: Schema.object({
     workspace: Schema.boolean().default(DEFAULT_TOOLS.workspace).volatile()
@@ -590,7 +598,7 @@ export const Config = Schema.object({
     agentTools: Schema.boolean().default(DEFAULT_TOOLS.agentTools).volatile()
       .description("Expose dsh_tool_list and dsh_tool_call, which run this instance's own agent tools."),
     trace: Schema.boolean().default(DEFAULT_TOOLS.trace).volatile()
-      .description('Record MCP tool calls in the session transcript and expose dsh_print_message.'),
+      .description('Record MCP tool calls in the session transcript and expose session_add_text_message.'),
     usage: Schema.boolean().default(DEFAULT_TOOLS.usage).volatile()
       .description('Expose session_usage and report token usage in session_prompt replies.'),
   }).description('Which tool groups the endpoint advertises.'),

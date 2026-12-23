@@ -278,7 +278,7 @@ and `:626-640` (`resolveDescriptor` → `resolveSrcDescriptor`). **Two caveats**
 **[V/I]**: (i) the markers are written by the protocol decorators (`@Remote` / `@RemoteScope`),
 which are TC39 *standard* decorators (`packages/typert/protocol/src/index.ts:66-72` declares
 `ClassMethodDecoratorContext`), so the third party's host build must lower standard decorators — and
-esbuild (which `dsh-cost-meter` and `dsh-as-mcp` use for their host bundles) does not implement
+esbuild (which `dsh-cost-meter` and `dsh-mcp-server-pro` use for their host bundles) does not implement
 standard decorators. cost-meter therefore avoided decorators entirely and went strict-only. (ii) A
 **client** contribution still needs strict codecs (§1.2), so SRC only removes the *host* artifact,
 not the client descriptor. **[V]**
@@ -342,7 +342,7 @@ it is hand-written, not generated.** Re-read against the artifact:
   }
   ```
 
-  (`dsh-as-mcp` already depends on `zod ^4.2.0`, so this costs nothing new.) **[V]**
+  (`dsh-mcp-server-pro` already depends on `zod ^4.2.0`, so this costs nothing new.) **[V]**
 
 ---
 
@@ -502,7 +502,7 @@ Two route registries, with different security postures:
   ❌ blocked by CORS in practice.** The GUI origin would be `http://127.0.0.1:<webport>`, the
   listener `http://127.0.0.1:8790` — a different origin. A repository-wide search for
   `Access-Control-Allow-Origin` / `access-control-allow-origin` finds **no** occurrence in any
-  `packages/**` or `apps/**` TypeScript **[V]**, and `dsh-as-mcp`'s own listener sets only
+  `packages/**` or `apps/**` TypeScript **[V]**, and `dsh-mcp-server-pro`'s own listener sets only
   `content-type` / `content-length` / `cache-control` on its responses **[V]** —
   `src/mcp/http.ts:38-46` (`deny()`). So a browser `fetch` to it would fail
   preflight/response inspection. **[I]** (I did not run a browser to demonstrate the CORS refusal;
@@ -554,7 +554,7 @@ client does (at byte offset 246017 of `lib/client.js`,
 
 ---
 
-## 5. Concrete recommendation for `dsh-as-mcp`
+## 5. Concrete recommendation for `dsh-mcp-server-pro`
 
 Current state, read from this workspace: the host already computes exactly the needed shape
 **[V]** — `src/status.ts:10-23` (`EndpointStatus` with `listening`, `url`,
@@ -605,7 +605,7 @@ the 9 seed words plus cordis services; there is no host-object mirror anywhere i
    })
    ```
 
-   i.e. for `dsh-as-mcp`: `path: '/api/as-mcp/status'`, `methods: ['GET']`,
+   i.e. for `dsh-mcp-server-pro`: `path: '/api/as-mcp/status'`, `methods: ['GET']`,
    `requestBody: 'buffered'`, `fetch: async () => Response.json(status())`. Reach the service the
    way the same file does — `Reflect.get(ctx, 'connection')` — or gate on
    `ctx.inject(['connection'], ...)`; do **not** make `connection` a hard `inject` if the plugin
@@ -668,7 +668,7 @@ Everything below is a claim I could **not** confirm from source or a real instal
    exercise a shell-owned carrier (Electron `file://` path), and the Desktop app on this machine
    uses the HTTP origin.
 4. **CORS refusal was not demonstrated in a browser.** I verified only that no
-   `Access-Control-Allow-Origin` header is emitted anywhere in DSH or in `dsh-as-mcp`'s listener, and
+   `Access-Control-Allow-Origin` header is emitted anywhere in DSH or in `dsh-mcp-server-pro`'s listener, and
    reasoned from the browser same-origin policy. **[I]** on the refusal itself.
 5. **The monorepo-only vs third-party boundary for `tsdown`/`clientBundle` is taken from the
    workspace's own `docs/CLIENT-PLUGIN-BLUEPRINT.md` §6.3/§8** (which cites

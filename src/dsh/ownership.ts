@@ -3,7 +3,7 @@
  *
  * `session.scope: "owned"` is only useful if it still knows what it created after
  * the plugin process has restarted. The ids live in a small JSON file next to the
- * token (`$DSH_HOME/dsh-as-mcp/owned.json`), created `0600` in a `0700` directory
+ * token (`$DSH_HOME/dsh-mcp-server-pro/owned.json`), created `0600` in a `0700` directory
  * for the same reason the token is: it is not a credential, but it is a record
  * that decides what the endpoint may touch, so it should not be world-readable.
  *
@@ -26,7 +26,7 @@ export const MAX_OWNED_SESSIONS = 1_000
 
 /** The ownership record this plugin reads and writes. */
 export function ownershipFile(): string {
-  return join(resolveDshHome(), 'dsh-as-mcp', 'owned.json')
+  return join(resolveDshHome(), 'dsh-mcp-server-pro', 'owned.json')
 }
 
 /**

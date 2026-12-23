@@ -50,6 +50,14 @@ export interface GroupSpec {
  * Bounds mirror the host schema in `src/config.ts`; the host remains the
  * authority and the panel merely avoids offering a value that would be refused.
  */
+/** Secret field rendered by the dedicated write-only password control, not a plain text FieldRow. */
+export const OAUTH_ADMIN_PASSWORD_FIELD: FieldSpec = {
+  kind: 'text',
+  path: ['oauth', 'adminPassword'],
+  label: 'field.oauth.adminPassword',
+  hint: 'field.oauth.adminPassword.hint',
+}
+
 export const GROUPS: readonly GroupSpec[] = [
   {
     id: 'endpoint',

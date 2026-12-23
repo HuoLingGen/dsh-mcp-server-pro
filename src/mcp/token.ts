@@ -63,15 +63,16 @@ export function resolveDshHome(): string {
  * Resolve the endpoint's bearer token.
  *
  * A configured token always wins. Otherwise the token is read from
- * `<DSH_HOME>/dsh-as-mcp/token`, and generated (mode 0600) on first run so that
+ * `<DSH_HOME>/dsh-mcp-server-pro/token`, and generated (mode 0600) on first run so that
  * the endpoint is never accidentally unauthenticated.
  *
  * Never throws. This runs inside the plugin's `apply()`, so a throw here would
  * fail DSH's own boot; an unwritable home degrades to a per-process token
  * (`source: 'ephemeral'`) that the caller reports instead.
  */
-export function resolveToken(configured: string): ResolvedToken {
-  const file = join(resolveDshHome(), 'dsh-as-mcp', 'token')
+export function resolveToken(configured: string, fileName = 'token'): ResolvedToken {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(fileName)) throw new Error('Invalid credential file name')
+  const file = join(resolveDshHome(), 'dsh-mcp-server-pro', fileName)
 
   const fromConfig = configured.trim()
   if (fromConfig !== '') return { token: fromConfig, source: 'config', file }

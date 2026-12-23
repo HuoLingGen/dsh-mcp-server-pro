@@ -111,6 +111,7 @@ describe('Config, as the harness reads it', () => {
       'limits.agentToolTimeoutMs',
       'limits.maxReadBytes',
       'limits.shellTimeoutMs',
+      'oauth.adminPassword',
       'oauth.enabled',
       'oauth.issuer',
       'session.agentPreset',

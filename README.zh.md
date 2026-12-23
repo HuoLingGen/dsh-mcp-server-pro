@@ -65,7 +65,7 @@ DSH 是本地执行层，ChatGPT 是唯一决策大脑。使用前必须查询 d
 - 外部 MCP 客户端直接调用 Agent 工具时，可以把这次远程调用记录到对应的 DSH 会话中。
 - 会话轨迹包含工具调用、工具名称、参数，以及成功结果或失败信息；在 DSH 会话界面中可以追踪远程请求实际执行了什么。
 - 多次连续的远程工具调用可以记录在同一个会话轮次和步骤中，避免每次调用都变成互不相关的孤立记录。
-- 轨迹记录功能可以独立开关；关闭后停止记录，并且不再提供用于写入外部消息的 `dsh_print_message` 工具。
+- 轨迹记录功能可以独立开关；关闭后停止记录，并且不再提供用于写入外部消息的 `session_add_text_message` 工具。
 
 **一句话概括：Web ChatGPT 负责思考和决策，dsh-mcp-server-pro 负责把决策安全地交给本机 DSH 工具执行，并把真实执行轨迹带回 DSH 会话。**
 
@@ -188,10 +188,10 @@ dsh --profile <名称> --dump-config | grep -A 30 '# == dsh-mcp-server-pro'
 每个请求都要带 bearer token。解析顺序：
 
 1. 插件配置里的 `auth.token`；
-2. `$DSH_HOME/dsh-as-mcp/token`；
+2. `$DSH_HOME/dsh-mcp-server-pro/token`；
 3. 都没有时在首次运行生成并写入该文件，权限 `0600`。
 
-磁盘目录特意继续使用旧名称 `$DSH_HOME/dsh-as-mcp`，以便从旧包升级时保留已有 token 和 owned 会话记录；
+磁盘目录特意继续使用旧名称 `$DSH_HOME/dsh-mcp-server-pro`，以便从旧包升级时保留已有 token 和 owned 会话记录；
 不要把它改名为 `dsh-mcp-server-pro`。
 
 默认端点是 `http://127.0.0.1:8790/mcp`。
@@ -208,9 +208,9 @@ oauth:
 
 `issuer` 必须填写客户端实际访问的公开基础 origin，不带路径；公网部署必须使用 HTTPS，只有 localhost/loopback 开发环境允许 HTTP，且 loopback issuer 要求监听地址也绑定 loopback。使用插件自有监听器时，`http.port` 必须固定；只有同时启用 DSH Web Server 挂载时才允许 `port: 0`。MCP 端点必须通过插件监听器或 DSH Web Server 挂载对客户端可达。
 
-内置授权服务器实现 MCP 资源元数据（RFC 9728）、授权服务器发现（RFC 8414）、动态客户端注册、授权码流程、PKCE S256，以及绑定 MCP resource 的不透明 Bearer Token。浏览器授权页使用现有 DSH 端点令牌验证管理员身份，不额外引入一套密码。客户端注册信息持久化到 `$DSH_HOME/dsh-as-mcp/oauth-clients.json`；授权码和访问令牌保存在内存中。访问令牌有效期为一小时，重启 DSH 后客户端需要重新授权。不包含刷新令牌、外部身份提供商、数据库、反向代理或隧道依赖。
+内置授权服务器实现 MCP 资源元数据（RFC 9728）、授权服务器发现（RFC 8414）、CIMD 与 DCR 客户端注册、授权码流程、PKCE S256，以及绑定 MCP resource 的不透明 Bearer Token。浏览器授权页使用独立的 OAuth 管理员密码验证操作员，与 `auth.token` 完全分开。管理员密码留空时自动生成 43 位随机密码，并持久化到 `$DSH_HOME/dsh-mcp-server-pro/oauth-admin-password`；设置面板可点击“复制密码”取得原始值。手动设置的密码至少 12 个字符。客户端注册信息持久化到 `$DSH_HOME/dsh-mcp-server-pro/oauth-clients.json`；授权码和访问令牌保存在内存中。访问令牌有效期为一小时，重启 DSH 后客户端需要重新授权。
 
-固定 API Key 使用现有 `auth.token` 配置；客户端通过 `Authorization: Bearer <API Key>` 发送。留空时使用 DSH 生成并持久化的令牌。启用 OAuth 后，OAuth 签发的 Bearer Token 和静态 API Key 可以同时使用；关闭 OAuth 会禁用发现端点并使 OAuth 访问令牌失效，不改变 API Key 认证行为。
+固定 API Key 使用现有 `auth.token` 配置；OAuth 关闭时，客户端通过 `Authorization: Bearer <API Key>` 发送。留空时使用 DSH 生成并持久化的令牌。**启用 OAuth 后，MCP 端点只接受 OAuth Access Token，固定 API Key 不再被接受**；关闭 OAuth 后恢复固定 API Key 认证。OAuth 管理员密码只用于授权页面批准客户端，不是 MCP 访问令牌。
 
 无法设置请求头的客户端可以改用 `?token=<token>`。但优先用请求头：写在 URL 里的凭证可能被
 你的 shell 历史、反向代理的访问日志、或浏览器历史留下。DSH 自己不记录查询串
@@ -273,7 +273,7 @@ Claude Code。加上 `--channel`（或设 `DSH_MCP_SERVER_PRO_CHANNEL=1`），�
 
 然后用 `claude --dangerously-load-development-channels server:dsh` 启动 Claude Code。
 
-- token 默认从 `$DSH_HOME/dsh-as-mcp/token` 读取；设置 `DSH_MCP_SERVER_PRO_TOKEN` 环境变量可覆盖。
+- token 默认从 `$DSH_HOME/dsh-mcp-server-pro/token` 读取；设置 `DSH_MCP_SERVER_PRO_TOKEN` 环境变量可覆盖。
 - `--channel-scope=owned`（默认；也可用 `DSH_MCP_SERVER_PRO_CHANNEL_SCOPE`）只为经本桥派发的会话
   （`session_create`、`session_fork`、`session_prompt`、`session_command`）通知；`all` 为除子 agent 会话外的
   所有会话通知。
@@ -879,6 +879,7 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-mcp-server-pro-0.1.0.tgz
         oauth:
           enabled: false
           issuer: ''
+          adminPassword: '' # 留空时自动生成独立随机密码
         tools:
           workspace: true
           session: true
@@ -905,7 +906,7 @@ cd ~/.dsh/profiles/desktop && pnpm add /tmp/dsh-mcp-server-pro-0.1.0.tgz
 node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs
 ```
 
-它会读 `<DSH_HOME>/dsh-as-mcp/token`、握手、列出工具、调 `dsh_info` 报出该 profile 实际挂载了
+它会读 `<DSH_HOME>/dsh-mcp-server-pro/token`、握手、列出工具、调 `dsh_info` 报出该 profile 实际挂载了
 哪些 harness 服务，再调 `workspace_list`。通过时最后一行是 `OK`，失败则退出码非 0。
 
 要跑一次真实链路（建临时工作区 → 建会话 → 交给 DSH agent 干活 → 打印回复、工具调用和本轮花掉的
@@ -940,8 +941,9 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs \
     oauth:
       enabled: false
       issuer: ''                 # 公开 origin；公网必须使用 HTTPS
+      adminPassword: ''          # 留空时自动生成独立随机密码
     auth:
-      # 整个 `token` 都不写：用 $DSH_HOME/dsh-as-mcp/token（首次运行自动生成）。
+      # 整个 `token` 都不写：用 $DSH_HOME/dsh-mcp-server-pro/token（首次运行自动生成）。
       # 不要写成 `token: ''`：只要这个键存在（哪怕是空串），设置面板就会认为
       # 已经固定了密钥。
       # token: '<一个够长的随机密钥>'
@@ -952,7 +954,7 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs \
       files: true
       shell: true
       agentTools: true       # dsh_tool_list / dsh_tool_call：直接调用 Agent 工具，不消耗模型轮次
-      trace: true            # 记录外部工具调用轨迹，并注册 dsh_print_message
+      trace: true            # 记录外部工具调用轨迹，并注册 session_add_text_message
       usage: true            # session_usage + session_prompt 回复里的用量块
     agentTools:
       allow: []              # 内置白名单基线
@@ -987,7 +989,7 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs \
 工作。默认 `all` 保持历史上的实例级触达。它位于 token 边界之内，
 不能替代 token：文件、shell、agent 工具仍由各自的工具开关与部署的沙箱策略约束。
 
-归属是**持久化**的：创建与 fork 出的会话 id 记录在 `$DSH_HOME/dsh-as-mcp/owned.json`（0600，
+归属是**持久化**的：创建与 fork 出的会话 id 记录在 `$DSH_HOME/dsh-mcp-server-pro/owned.json`（0600，
 保留最新 1000 个），所以插件重新加载或 DSH 重启后 `owned` 仍然覆盖它们。记录缺失或损坏时按"什么都没
 拥有"处理——它只会隐藏会话，不会暴露会话；该文件是提示性的，不是安全边界：能改它的人本来就能改会话
 存储。
@@ -1020,7 +1022,7 @@ HTTP 客户端配置下方，面板还提供可复制的 Claude Code **stdio · 
 
 Skill 使用独立策略：`skills.default: allow | deny` 决定未勾选项的默认行为，设置面板提供完整宿主 Skill 清单与可视化黑名单，包含已屏蔽的条目，方便取消屏蔽。这是端点级全局策略，暂不与具体会话绑定。
 
-**工具调用轨迹与消息写入**开关控制追踪钩子和 `local@dsh_print_message` Agent 工具。关闭后会注销消息工具并停止记录外部工具调用事件。`session_prompt` 是嘴巴：把自然语言指令送给 DSH 自己的大模型思考、规划、决策、调用工具并生成答复；答复显示在 DSH 对话框中，等待完成时也会返回给 MCP 调用方。`dsh_tool_call` 是手脚：调用方已经选好工具并提供参数，DSH 直接通过自身权限和沙箱流程执行，不再让大模型参与决策。
+**工具调用轨迹与消息写入**开关控制追踪钩子和 `local@session_add_text_message` Agent 工具。关闭后会注销消息工具并停止记录外部工具调用事件。`session_prompt` 是嘴巴：把自然语言指令送给 DSH 自己的大模型思考、规划、决策、调用工具并生成答复；答复显示在 DSH 对话框中，等待完成时也会返回给 MCP 调用方。`dsh_tool_call` 是手脚：调用方已经选好工具并提供参数，DSH 直接通过自身权限和沙箱流程执行，不再让大模型参与决策。
 
 所有改动**即时生效**：
 

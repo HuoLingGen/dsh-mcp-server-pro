@@ -1029,7 +1029,7 @@ describe('file_write never creates the parent outside the sandbox (F1)', () => {
     // `workspace-write` a symlinked ancestor put them outside the root before the
     // write itself was refused. The seam's atomic write already mkdirs inside the
     // fence (`fs-local/src/fsio.ts:578-580`), so the driver must not do it at all.
-    const workspace = join(tmpdir(), `dsh-as-mcp-f1-${process.pid}-${Date.now()}`, 'nested', 'deep')
+    const workspace = join(tmpdir(), `dsh-mcp-server-pro-f1-${process.pid}-${Date.now()}`, 'nested', 'deep')
     const order: string[] = []
     const fs: DshFileSystem = {
       resolve: async (path: string) => {
@@ -1064,7 +1064,7 @@ describe('file_write never creates the parent outside the sandbox (F1)', () => {
       expect(existsSync(workspace)).toBe(false)
       expect(existsSync(dirname(workspace))).toBe(false)
     } finally {
-      rmSync(join(tmpdir(), dirname(workspace).slice(dirname(workspace).lastIndexOf('dsh-as-mcp-f1-'))), {
+      rmSync(join(tmpdir(), dirname(workspace).slice(dirname(workspace).lastIndexOf('dsh-mcp-server-pro-f1-'))), {
         recursive: true,
         force: true,
       })

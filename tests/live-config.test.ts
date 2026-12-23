@@ -30,8 +30,10 @@ async function mountMutable(initial: Config, driver = stubDriver()): Promise<{
     error: null,
     tokenSource: 'test',
     token: config.auth.token,
+    oauthAdminPassword: config.oauth.adminPassword || 'test-oauth-admin-password',
+    oauthAdminPasswordSource: 'test',
     settingsRegistered: true,
-    tokenFile: '/tmp/dsh-as-mcp/token',
+    tokenFile: '/tmp/dsh-mcp-server-pro/token',
     enabledToolGroups: ['workspace', 'session', 'files'],
     agentToolCatalog: { tools: [], agentsScanned: 0 },
   })

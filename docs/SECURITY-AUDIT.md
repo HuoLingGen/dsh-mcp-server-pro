@@ -1,4 +1,4 @@
-# Security audit — `dsh-as-mcp`
+# Security audit — `dsh-mcp-server-pro`
 
 Adversarial review of the DSH plugin that exposes a running DeepSeek Harness instance as an
 MCP server. Written to find real vulnerabilities, not to confirm the design.
@@ -10,7 +10,7 @@ MCP server. Written to find real vulnerabilities, not to confirm the design.
 | Audited revision | `6105534` (the third review round below covers the later 0.25–0.29 tools) ("fix: shell_run on 0.1.7-rc.2, and stop handing the token to the logger"), working tree clean |
 | Source hashes | `src/index.ts` `7c51aff5…`, `src/mcp/http.ts` `7bed0509…`, `src/mcp/token.ts` `d8461499…`, `src/mcp/tools.ts` `04f879a4…`, `src/dsh/driver.ts` `e725342f…`, `src/settings.ts` `aa15739e…` |
 | Harness under audit | `/Users/xiseliuli/test_code/dsh-harness-015` (0.1.5-rc.1) |
-| Deployed artifact | `~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/lib/index.js` `1cbe2c21…` — **older than HEAD**, does not contain `maskToken` |
+| Deployed artifact | `~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/lib/index.js` `1cbe2c21…` — **older than HEAD**, does not contain `maskToken` |
 | Live instance | `DSH Desktop` PID 46317, cwd `/Users/xiseliuli`, listeners `127.0.0.1:8790` (plugin) and `127.0.0.1:43120` (DSH web) |
 
 Method: source review of the plugin and of every harness seam it touches, plus read-only probes of
@@ -124,7 +124,7 @@ explicitly rather than inferred from a changelog:
 | **F12 — content search discloses transcripts, not just metadata** | `session_search` returns a snippet of matched **message content** from every visible session, and the search index is asked for it by content, so the caller chooses the query. F4's argument ("the same bytes are in `$DSH_HOME/sessions`") still bounds the *authority*, but the result now lands in the caller's transcript, logs and context — a place the user's own session store never reaches. | Privacy: a caller can ask "who mentioned X?" and receive up to 20 snippets per query. Snippets are bounded (240 code points) and capped, but the operator should treat search as **reading arbitrary session content**, not as listing. | **Accepted and documented.** The deployment requirement is explicit: search is opt-in (`session-query` `openAt`), so a profile that leaves search disabled removes this path entirely; `dsh_info { probeSearch: true }` reports which state a deployment is in. |
 
 A related record the audit reviewed: under `session.scope: "owned"` the plugin remembers created
-session ids in `$DSH_HOME/dsh-as-mcp/owned.json` (`0600`, directory `0700`, newest 1000, atomic tmp +
+session ids in `$DSH_HOME/dsh-mcp-server-pro/owned.json` (`0600`, directory `0700`, newest 1000, atomic tmp +
 rename). It is **advisory, not a boundary**: a missing or corrupt file reads as "nothing owned"
 (fail-closed — it can only hide sessions), and anyone able to write it can already write the session
 store. It exists so ownership survives a restart, which is what makes `owned` usable rather than a
@@ -170,7 +170,7 @@ host whose *name* was crafted to look local.
 1. The operator is given, or copies, a client config whose `DSH_MCP_SERVER_PRO_URL` is
    `http://127.0.0.1.attacker.example:8790/mcp`. It reads as a loopback address, and the "127.0.0.1"
    prefix is exactly what makes it convincing.
-2. The bridge reads `$DSH_HOME/dsh-as-mcp/token`, classifies the target as loopback, and sends the
+2. The bridge reads `$DSH_HOME/dsh-mcp-server-pro/token`, classifies the target as loopback, and sends the
    machine-local bearer token to the attacker in an `Authorization` header.
 3. That token is the entire security boundary of the endpoint (see the README): with it the
    attacker reaches `file_read`, `file_write` and `shell_run` on the operator's account — though
@@ -280,7 +280,7 @@ for the common case. Consider refusing `cwd`/`path` values that are filesystem r
 - Before: `HEAD~1:src/index.ts:235-236` — `'… "Authorization: Bearer %s"', listener.url, token.token`.
 - After: `src/index.ts:234-242` logs `maskToken(token.token)` plus a pointer to the source; `src/mcp/token.ts:79-83` implements the fingerprint (`abcd…(43 chars)`).
 - The other line, `src/index.ts:191-194`, was never a leak: its `%s` argument is `'generated at <file>'` or `'from <source>'` (`:193`), verified by reading it; the label is merely misleading.
-- Deployed: `~/.dsh/profiles/desktop/node_modules/dsh-as-mcp/lib/index.js:1523` still substitutes the source description, and the file contains **no** `maskToken` (`grep -c maskToken` → `0`); the process listening on `:8790` started before the fix.
+- Deployed: `~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/lib/index.js:1523` still substitutes the source description, and the file contains **no** `maskToken` (`grep -c maskToken` → `0`); the process listening on `:8790` started before the fix.
 - Why the literal is nonetheless absent from disk today: DSH Desktop's Electron log pipeline applies
   `maskSecrets` (`/lib/mask-secrets-*.js` inside `app.asar`: mask `"****"`, `/\bBearer\s+[A-Za-z0-9._-]+/giu`,
   `/\b[a-zA-Z0-9]{32,}\b/gu`, plus named-secret patterns) — desktop-only. Verified: `maskSecrets("bearer token from file")`
@@ -290,7 +290,7 @@ for the common case. Consider refusing `cwd`/`path` values that are filesystem r
   stdout or the journal.
 - Empirical hygiene check on the live install: `grep -rlF "$TOKEN"` over
   `~/Library/Application Support/DSH Desktop/logs/`, `~/.dsh/sessions/` and `~/.dsh/` matched only
-  `~/.dsh/dsh-as-mcp/token` itself.
+  `~/.dsh/dsh-mcp-server-pro/token` itself.
 
 **Concrete failure.** Any user who can read DSH's logs (wider than the token file's 0600, e.g. a shared
 journal, a support bundle, a log-shipping agent) obtains a credential that controls shell execution as
@@ -488,7 +488,7 @@ argument as F2), but it means the `allow` policy should be read as covering this
   `:92` attaches it. A copied or generated MCP client config with an off-host URL silently exfiltrates
   the token. Refuse a non-loopback URL when the token came from the file (require the env var to be set
   explicitly for a remote endpoint).
-- **Token directory mode.** `token.ts:56` creates `~/.dsh/dsh-as-mcp` with `mkdirSync` defaults, so it is
+- **Token directory mode.** `token.ts:56` creates `~/.dsh/dsh-mcp-server-pro` with `mkdirSync` defaults, so it is
   0755 (`drwxr-xr-x`, verified live) while the token file itself is 0600. Pass `mode: 0o700`.
 - **The token file is trusted as-is.** `token.ts:47-49` follows whatever is at that path (symlink,
   foreign owner, group-readable). Harmless with the default 0700 `$DSH_HOME`, worth an `lstat`
@@ -498,12 +498,12 @@ argument as F2), but it means the `allow` policy should be read as covering this
 - **`scripts/smoke.mjs` / `scripts/exercise.mjs` accept `--token <value>`**, visible in `ps` to any local
   user. Development-only, but they are the documented acceptance path.
 - **`dsh_info` discloses the absolute token-file path** (`src/mcp/tools.ts:124`, e.g.
-  `~/.dsh/dsh-as-mcp/token`; confirmed live). Only useful to someone who already holds the token, so it
+  `~/.dsh/dsh-mcp-server-pro/token`; confirmed live). Only useful to someone who already holds the token, so it
   is a convenience for persistence rather than a disclosure.
 - **`mountOnWebServer: true` is unreachable for ordinary clients on DSH Desktop.** An exact route is
   registered through `DesktopWebServer.register`, which wraps every route in `permits()`; with ordinary
   browser access disabled, any request lacking the renderer header gets 403 before the plugin's bearer
-  check. Verified live: `/`, `/definitely-not-a-route`, `/api/dsh-as-mcp/status` and `/api/nope` all
+  check. Verified live: `/`, `/definitely-not-a-route`, `/api/dsh-mcp-server-pro/status` and `/api/nope` all
   return 403 to curl on `:43120`. No hole — but the option silently does not work for a non-Electron MCP
   client, which the README does not say.
 

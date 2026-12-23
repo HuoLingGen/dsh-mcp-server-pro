@@ -13,7 +13,7 @@ import {
 const scratch: string[] = []
 
 function scratchFile(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-ownership-'))
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-ownership-'))
   scratch.push(dir)
   return join(dir, 'owned.json')
 }
@@ -54,12 +54,12 @@ describe('owned-session record', () => {
   })
 
   it('defaults to the token directory under DSH_HOME', () => {
-    const home = mkdtempSync(join(tmpdir(), 'dsh-as-mcp-home-'))
+    const home = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-home-'))
     scratch.push(home)
     const previous = process.env.DSH_HOME
     process.env.DSH_HOME = home
     try {
-      expect(ownershipFile()).toBe(join(home, 'dsh-as-mcp', 'owned.json'))
+      expect(ownershipFile()).toBe(join(home, 'dsh-mcp-server-pro', 'owned.json'))
     } finally {
       if (previous === undefined) delete process.env.DSH_HOME
       else process.env.DSH_HOME = previous

@@ -13,13 +13,13 @@
  * (or a long interval), and every task created here is deleted again.
  *
  *   node tools/live-schedule-checks.mjs --url http://127.0.0.1:PORT/mcp \
- *     --token-file /tmp/dsh-live-XXXX/dsh-as-mcp/token
+ *     --token-file /tmp/dsh-live-XXXX/dsh-mcp-server-pro/token
  *
  * It also asserts the owned-scope boundary indirectly by checking that the endpoint
  * reports the schedule probe, so a profile that mounts the store is distinguishable
  * from one that does not.
  *
- * @module dsh-as-mcp/tools/live-schedule-checks
+ * @module dsh-mcp-server-pro/tools/live-schedule-checks
  */
 
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -54,7 +54,7 @@ function parseArgs(argv) {
 function resolveToken(options) {
   if (options.token !== undefined) return options.token
   const file = options['token-file']
-    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-as-mcp', 'token')
+    ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-mcp-server-pro', 'token')
   return readFileSync(file, 'utf8').trim()
 }
 

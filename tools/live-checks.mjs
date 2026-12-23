@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Live protocol and lifecycle checks against a running dsh-as-mcp endpoint.
+ * Live protocol and lifecycle checks against a running dsh-mcp-server-pro endpoint.
  *
  * `scripts/` holds what ships: `smoke.mjs` (is the wire up?) and `exercise.mjs`
  * (can an outside agent drive a DSH instance?). This file holds the checks that
@@ -24,9 +24,9 @@
  *
  * The endpoint resolution matches the shipped scripts: `--url`, then
  * `DSH_MCP_SERVER_PRO_URL`, then the loopback default; the token comes from `--token`,
- * then `DSH_MCP_SERVER_PRO_TOKEN`, then `<DSH_HOME>/dsh-as-mcp/token`.
+ * then `DSH_MCP_SERVER_PRO_TOKEN`, then `<DSH_HOME>/dsh-mcp-server-pro/token`.
  *
- * @module dsh-as-mcp/tools/live-checks
+ * @module dsh-mcp-server-pro/tools/live-checks
  */
 
 import { randomUUID } from 'node:crypto'
@@ -62,7 +62,7 @@ if (!endpoint.endsWith('/mcp') && !endpoint.includes('?')) endpoint = endpoint.r
 let token = option('--token', process.env.DSH_MCP_SERVER_PRO_TOKEN?.trim())
 const tokenSource = option('--token', undefined) !== undefined ? 'arg' : process.env.DSH_MCP_SERVER_PRO_TOKEN !== undefined ? 'env' : 'file'
 if (token === undefined) {
-  const path = join(resolveDshHome(), 'dsh-as-mcp', 'token')
+  const path = join(resolveDshHome(), 'dsh-mcp-server-pro', 'token')
   if (existsSync(path)) token = (await readFile(path, 'utf8')).trim()
 }
 
@@ -602,7 +602,7 @@ async function relativePathChecks() {
     skip('relative path resolution', 'needs file_write, file_read and file_list')
     return
   }
-  const dir = join('/tmp', `dsh-as-mcp-live-rel-${process.pid}`)
+  const dir = join('/tmp', `dsh-mcp-server-pro-live-rel-${process.pid}`)
   rmSync(dir, { recursive: true, force: true })
   try {
     await callTool('file_write', { path: 'nested/rel.txt', content: 'relative', cwd: dir })
@@ -638,7 +638,7 @@ async function listingImageChecks() {
   if (!has('file_list')) {
     skip('listing and image limits', 'this endpoint advertises no file_list')
   } else {
-    const root = join('/tmp', `dsh-as-mcp-live-tree-${process.pid}`)
+    const root = join('/tmp', `dsh-mcp-server-pro-live-tree-${process.pid}`)
     rmSync(root, { recursive: true, force: true })
     mkdirSync(join(root, 'sub', 'deep'), { recursive: true })
     writeFileSync(join(root, 'top.txt'), 'top')
@@ -677,9 +677,9 @@ async function listingImageChecks() {
     skip('image detection and cap', 'needs file_read_image and shell_run')
     return
   }
-  const png = join('/tmp', `dsh-as-mcp-live-1x1-${process.pid}.png`)
-  const big = join('/tmp', `dsh-as-mcp-live-big-${process.pid}`)
-  const text = join('/tmp', `dsh-as-mcp-live-text-${process.pid}.txt`)
+  const png = join('/tmp', `dsh-mcp-server-pro-live-1x1-${process.pid}.png`)
+  const big = join('/tmp', `dsh-mcp-server-pro-live-big-${process.pid}`)
+  const text = join('/tmp', `dsh-mcp-server-pro-live-text-${process.pid}.txt`)
   const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='
   try {
     await callTool('shell_run', {
@@ -700,9 +700,9 @@ async function listingImageChecks() {
     )
     // Detection is by magic bytes, so the other three supported formats need only a
     // header to be classified (the harness hands back the bytes; it need not decode).
-    const gif = join('/tmp', `dsh-as-mcp-live-gif-${process.pid}.gif`)
-    const webp = join('/tmp', `dsh-as-mcp-live-webp-${process.pid}.webp`)
-    const bmp = join('/tmp', `dsh-as-mcp-live-bmp-${process.pid}.bmp`)
+    const gif = join('/tmp', `dsh-mcp-server-pro-live-gif-${process.pid}.gif`)
+    const webp = join('/tmp', `dsh-mcp-server-pro-live-webp-${process.pid}.webp`)
+    const bmp = join('/tmp', `dsh-mcp-server-pro-live-bmp-${process.pid}.bmp`)
     try {
       writeFileSync(gif, Buffer.from('GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000;', 'latin1'))
       writeFileSync(webp, Buffer.from('RIFF\u001a\u0000\u0000\u0000WEBPVP8 \u0000\u0000\u0000\u0000', 'latin1'))
@@ -782,7 +782,7 @@ async function filePagingChecks() {
     skip('file paging contracts', 'needs file_read and file_write')
     return
   }
-  const path = join('/tmp', `dsh-as-mcp-live-paging-${process.pid}.txt`)
+  const path = join('/tmp', `dsh-mcp-server-pro-live-paging-${process.pid}.txt`)
   const head = 'a'.repeat(5_000)
   const euro = '€'
   const tail = 'b'.repeat(5_000)
@@ -860,7 +860,7 @@ async function promptInputChecks() {
     empty.error?.slice(0, 60),
   )
 
-  const textFile = join('/tmp', `dsh-as-mcp-live-not-image-${process.pid}.txt`)
+  const textFile = join('/tmp', `dsh-mcp-server-pro-live-not-image-${process.pid}.txt`)
   writeFileSync(textFile, 'plain text, not an image')
   try {
     const notImage = await attemptTool('session_prompt', {
@@ -1039,7 +1039,7 @@ async function toolBridgeChecks() {
   // reply must say how big the untruncated text was instead of echoing it.
   const readTool = tools.find((tool) => tool.name === 'read')
   if (readTool !== undefined && has('file_write')) {
-    const bigPath = join('/tmp', `dsh-as-mcp-live-bridge-${process.pid}.txt`)
+    const bigPath = join('/tmp', `dsh-mcp-server-pro-live-bridge-${process.pid}.txt`)
     try {
       await callTool('file_write', { path: bigPath, content: 'x'.repeat(5_000) })
       // The agent's `read` tool names its argument `file_path`; older shapes use
@@ -1118,7 +1118,7 @@ async function workspaceChecks() {
     skip('workspace contracts', 'needs workspace_create/list/delete')
     return
   }
-  const dir = join('/tmp', `dsh-as-mcp-live-ws-${process.pid}`)
+  const dir = join('/tmp', `dsh-mcp-server-pro-live-ws-${process.pid}`)
   const kept = join(dir, 'keep.txt')
   rmSync(dir, { recursive: true, force: true })
   try {
@@ -1209,7 +1209,7 @@ async function workspaceChecks() {
     const idempotent = await callTool('workspace_delete', { workspaceId: workspace.id })
     check(idempotent.deleted === false, 'deleting an unknown workspace answers deleted:false, not an error')
 
-    const missing = join('/tmp', `dsh-as-mcp-live-ws-missing-${process.pid}`)
+    const missing = join('/tmp', `dsh-mcp-server-pro-live-ws-missing-${process.pid}`)
     rmSync(missing, { recursive: true, force: true })
     const refused = await attemptTool('workspace_create', { path: missing, createDirectory: false })
     check(
@@ -1235,7 +1235,7 @@ async function fileEditChecks() {
     skip('file edit contracts', 'needs file_write, file_read and file_edit')
     return
   }
-  const path = join('/tmp', `dsh-as-mcp-live-edit-${process.pid}.txt`)
+  const path = join('/tmp', `dsh-mcp-server-pro-live-edit-${process.pid}.txt`)
   rmSync(path, { force: true })
   await callTool('file_write', { path, content: 'alpha\nbeta\ngamma\n' })
   try {
@@ -1244,13 +1244,13 @@ async function fileEditChecks() {
 
     // `createDirectories` is the difference between "write into a tree that exists" and
     // "quietly create whatever path was asked for".
-    const nested = join('/tmp', `dsh-as-mcp-live-nested-${process.pid}`, 'a', 'b.txt')
+    const nested = join('/tmp', `dsh-mcp-server-pro-live-nested-${process.pid}`, 'a', 'b.txt')
     await callTool('file_write', { path: nested, content: 'nested' })
     check(
       (await callTool('file_read', { path: nested })).text === 'nested',
       'file_write creates missing parents by default',
     )
-    const strictNested = join('/tmp', `dsh-as-mcp-live-nested-${process.pid}`, 'c', 'b.txt')
+    const strictNested = join('/tmp', `dsh-mcp-server-pro-live-nested-${process.pid}`, 'c', 'b.txt')
     const withoutParents = await attemptTool('file_write', { path: strictNested, content: 'x', createDirectories: false })
     check(
       withoutParents.ok === false && existsSync(strictNested) === false,
@@ -1313,7 +1313,7 @@ async function fileEditChecks() {
       (await callTool('file_read', { path })).text.slice(0, 20),
     )
 
-    const missingParent = join('/tmp', `dsh-as-mcp-live-missing-${process.pid}`, 'file.txt')
+    const missingParent = join('/tmp', `dsh-mcp-server-pro-live-missing-${process.pid}`, 'file.txt')
     rmSync(dirname(missingParent), { recursive: true, force: true })
     const refused = await attemptTool('file_write', {
       path: missingParent,
@@ -1328,7 +1328,7 @@ async function fileEditChecks() {
     )
 
     // Relative paths resolve against cwd for all three tools, not just write.
-    const relative = `dsh-as-mcp-live-rel-${process.pid}.txt`
+    const relative = `dsh-mcp-server-pro-live-rel-${process.pid}.txt`
     await callTool('file_write', { path: relative, cwd: '/tmp', content: 'relative' })
     check(
       (await callTool('file_read', { path: relative, cwd: '/tmp' })).text === 'relative',
@@ -1380,7 +1380,7 @@ async function listChecks() {
         String(created.approvalPolicy),
       )
     }
-    const unknownCwd = await callTool('session_list', { cwd: '/tmp/dsh-as-mcp-not-a-workspace', limit: 5 })
+    const unknownCwd = await callTool('session_list', { cwd: '/tmp/dsh-mcp-server-pro-not-a-workspace', limit: 5 })
     check(
       (unknownCwd.sessions ?? []).length === 0 && unknownCwd.total === 0,
       'session_list for a cwd with no sessions is empty, not an error',
@@ -1396,7 +1396,7 @@ async function listChecks() {
   if (!has('file_write') || !has('file_read')) {
     skip('file paging checks', 'this endpoint advertises no file_write/file_read')
   } else {
-    const path = join('/tmp', `dsh-as-mcp-live-checks-${process.pid}.txt`)
+    const path = join('/tmp', `dsh-mcp-server-pro-live-checks-${process.pid}.txt`)
     await callTool('file_write', { path, content: 'first line\nsecond line\nthird line\n' })
     const sliced = await callTool('file_read', { path, maxBytes: 11 })
     check(
@@ -1480,7 +1480,7 @@ async function concurrencyChecks() {
   )
 
   if (has('file_write') && has('file_read')) {
-    const path = join('/tmp', `dsh-as-mcp-live-load-${process.pid}.txt`)
+    const path = join('/tmp', `dsh-mcp-server-pro-live-load-${process.pid}.txt`)
     const payload = 'load line\n'.repeat(50)
     await Promise.all(Array.from({ length: 8 }, (_, index) => callTool('file_write', {
       path: `${path}.${index}`,
@@ -1501,7 +1501,7 @@ async function concurrencyChecks() {
   // file, A's guarded write must be refused (and name the new hash), then A re-reads
   // and succeeds. This is the lost-update window a CAS is for.
   if (has('file_write') && has('file_read')) {
-    const path = join('/tmp', `dsh-as-mcp-live-cas-${process.pid}.txt`)
+    const path = join('/tmp', `dsh-mcp-server-pro-live-cas-${process.pid}.txt`)
     try {
       await callTool('file_write', { path, content: 'initial\n' })
       const readA = await callTool('file_read', { path, sha256: true })
@@ -2124,7 +2124,7 @@ async function promptImageCheck() {
     skip('prompt image check', 'needs session_prompt and shell_run')
     return
   }
-  const png = join('/tmp', `dsh-as-mcp-live-prompt-${process.pid}.png`)
+  const png = join('/tmp', `dsh-mcp-server-pro-live-prompt-${process.pid}.png`)
   const base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8zwACTGCSAQANHQEDgslx/wAAAABJRU5ErkJggg=='
   try {
     await callTool('shell_run', {
@@ -2949,7 +2949,7 @@ async function onboardingChecks() {
 
 // --- run -------------------------------------------------------------------
 
-process.stdout.write(`${bold('dsh-as-mcp live checks')}\n`)
+process.stdout.write(`${bold('dsh-mcp-server-pro live checks')}\n`)
 // The `initialize` result is the only place a first-time client is told how the
 // endpoint wants to be used; keep it (and the raw tool objects) for the onboarding
 // checks below instead of throwing the body away after reading the protocol version.
