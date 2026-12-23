@@ -64,7 +64,10 @@ jobs:
 
       - name: Pack the tarball attached to the GitHub Release
         run: |
-          tarball="$(npm pack --silent)"
+          # pnpm install already ran the package's prepare/build script above.
+          # Skip lifecycle scripts here so their build output cannot be captured
+          # as part of npm pack's filename in command substitution.
+          tarball="$(npm pack --ignore-scripts --silent)"
           asset="dsh-mcp-server-pro-${pkg_version}.tgz"
           mv "$tarball" "$asset"
           echo "release_asset=$asset" >> "$GITHUB_ENV"
