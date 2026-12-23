@@ -1,6 +1,6 @@
 {
   "name": "@huolinggen/dsh-mcp-server-pro",
-  "version": "0.63.2",
+  "version": "0.63.3",
   "description": "Run the complete DeepSeek Harness (DSH) Agent as a standards-based MCP server for external MCP clients.",
   "type": "module",
   "license": "MIT",

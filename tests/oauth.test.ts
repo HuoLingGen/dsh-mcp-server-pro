@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { defaultConfig } from '../src/defaults.js'
@@ -15,6 +15,7 @@ const storeDirectories: string[] = []
 async function startOAuth(
   clientStorePath?: string,
   resolveCimdClient?: NonNullable<Parameters<typeof createOAuthServer>[0]['resolveCimdClient']>,
+  issuerOverride?: string,
 ): Promise<{
   issuer: string
   resource: string
@@ -31,6 +32,7 @@ async function startOAuth(
     getConfig: () => config,
     getOperatorPassword: () => config.oauth.adminPassword,
     clientStorePath: registryPath,
+    tokenStorePath: join(dirname(registryPath), 'oauth-tokens.json'),
     resolveCimdClient,
   })
   const server = createServer((request, response) => {
@@ -54,8 +56,8 @@ async function startOAuth(
   config.auth.token = 'legacy-api-key-for-tests'
   config.oauth.adminPassword = 'operator-secret-for-tests'
   config.oauth.enabled = true
-  config.oauth.issuer = issuer
-  const resource = `${issuer}${config.http.path}`
+  config.oauth.issuer = issuerOverride ?? issuer
+  const resource = `${config.oauth.issuer}${config.http.path}`
   return {
     issuer,
     resource,
@@ -126,10 +128,13 @@ async function authorize(input: {
     },
     body: form,
   })
-  expect(approved.status).toBe(302)
-  const location = approved.headers.get('location')
-  expect(location).toBeTruthy()
-  const callback = new URL(location!)
+  expect(approved.status).toBe(200)
+  const successPage = await approved.text()
+  expect(successPage).toContain('window.location.replace(callbackUrl)')
+  expect(successPage).toContain('Continue to client')
+  const serializedCallback = /const callbackUrl = ("(?:\\.|[^"\\])*");/.exec(successPage)?.[1]
+  expect(serializedCallback).toBeTruthy()
+  const callback = new URL(JSON.parse(serializedCallback!) as string)
   expect(callback.searchParams.get('state')).toBe(state)
   expect(callback.searchParams.get('iss')).toBe(input.issuer)
   return { code: callback.searchParams.get('code')!, state }
@@ -232,8 +237,11 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(await rejected.text()).toContain('The token was not accepted or consent was not granted.')
 
       const approved = await submit('operator-secret-for-tests')
-      expect(approved.status).toBe(302)
-      expect(approved.headers.get('location')).toContain('code=')
+      expect(approved.status).toBe(200)
+      const successPage = await approved.text()
+      expect(successPage).toContain('window.location.replace(callbackUrl)')
+      expect(successPage).toContain('Continue to client')
+      expect(approved.headers.get('content-security-policy')).toMatch(/script-src 'nonce-[A-Za-z0-9_-]+'/)
     } finally {
       await running.close()
     }
@@ -310,6 +318,59 @@ describe('optional MCP OAuth 2.1 server', () => {
         verifier,
       })
       expect(response.status).toBe(200)
+    } finally {
+      await restarted.close()
+    }
+  })
+
+  it('retains access and refresh tokens across a DSH restart', async () => {
+    const first = await startOAuth()
+    const redirectUri = 'http://127.0.0.1:43210/callback'
+    const clientId = await registerClient(first.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+    const verifier = randomBytes(32).toString('base64url')
+    const { code } = await authorize({
+      issuer: first.issuer,
+      resource: first.resource,
+      clientId,
+      redirectUri,
+      verifier,
+    })
+    const issued = await exchange({
+      issuer: first.issuer,
+      resource: first.resource,
+      clientId,
+      redirectUri,
+      code,
+      verifier,
+    })
+    expect(issued.status).toBe(200)
+    const original = await issued.json() as { access_token: string; refresh_token: string }
+    expect(first.oauth.validateAccessToken(original.access_token)).toBe(true)
+    const registry = first.clientStorePath
+    const stableIssuer = first.issuer
+    await first.close()
+
+    const restarted = await startOAuth(registry, undefined, stableIssuer)
+    try {
+      // Any request passes through the startup loader before the synchronous
+      // MCP bearer-token validator is reached.
+      const metadata = await fetch(`${restarted.issuer}/.well-known/oauth-authorization-server`)
+      expect(metadata.status).toBe(200)
+      expect(restarted.oauth.validateAccessToken(original.access_token)).toBe(true)
+
+      const refreshed = await fetch(`${restarted.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientId,
+          refresh_token: original.refresh_token,
+          resource: restarted.resource,
+        }),
+      })
+      expect(refreshed.status).toBe(200)
+      const rotated = await refreshed.json() as { access_token: string; refresh_token: string }
+      expect(restarted.oauth.validateAccessToken(rotated.access_token)).toBe(true)
     } finally {
       await restarted.close()
     }

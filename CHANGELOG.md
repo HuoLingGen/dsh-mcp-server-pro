@@ -6,6 +6,12 @@ plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.63.3
+
+- **Complete OAuth authorization in embedded clients.** After consent, the authorization endpoint returns a no-store HTTP 200 success page that navigates to the registered callback with `window.location.replace`, with a manual continuation link as a fallback. The callback URL is safely serialized and the inline script is protected by a per-response CSP nonce.
+- **Preserve OAuth tokens across restarts.** Access and refresh token state is persisted locally and restored before bearer-token validation, so restarting DSH no longer invalidates previously issued tokens. Token state is cleared when the OAuth identity changes.
+- **Regression coverage.** Updates the authorization flow tests for the intermediate page and adds restart/refresh persistence coverage.
+
 ## 0.63.2
 
 - **Align the visible plugin name and desktop bundle identity.** The chat sidebar and settings page now consistently display DSH MCP Server Pro; the desktop profile's existing configuration override is migrated from the retired dsh-mcp-server-pro-server identity to dsh-mcp-server-pro, preserving its endpoint and tool policy.

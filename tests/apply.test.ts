@@ -264,8 +264,13 @@ describe('optional OAuth integration', () => {
       headers: { origin: issuer, 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ nonce: nonce!, password: 'separate-oauth-admin-password', consent: 'yes' }),
     })
-    expect(approval.status).toBe(302)
-    const code = new URL(approval.headers.get('location')!).searchParams.get('code')!
+    expect(approval.status).toBe(200)
+    const successPage = await approval.text()
+    expect(successPage).toContain('window.location.replace(callbackUrl)')
+    expect(successPage).toContain('Continue to client')
+    const serializedCallback = /const callbackUrl = ("(?:\\.|[^"\\])*");/.exec(successPage)?.[1]
+    expect(serializedCallback).toBeTruthy()
+    const code = new URL(JSON.parse(serializedCallback!) as string).searchParams.get('code')!
     const tokenResponse = await fetch(`${issuer}/oauth/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },

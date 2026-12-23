@@ -57,6 +57,14 @@ interface RefreshToken {
   readonly expiresAt: number
 }
 
+interface PersistedOAuthTokens {
+  readonly version: 1
+  readonly issuer: string
+  readonly resource: string
+  readonly accessTokens: readonly (readonly [string, AccessToken])[]
+  readonly refreshTokens: readonly (readonly [string, RefreshToken])[]
+}
+
 interface LoginFailures {
   count: number
   startedAt: number
@@ -112,6 +120,36 @@ function html(response: ServerResponse, status: number, value: string, formActio
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action " + formAction + "; base-uri 'none'; frame-ancestors 'none'",
+  })
+  response.end(body)
+}
+
+function authorizationSuccessPage(response: ServerResponse, callbackUrl: string): void {
+  const scriptNonce = randomId(18)
+  // Keep the URL out of executable markup syntax even if a registered custom
+  // redirect URI contains characters meaningful to an HTML parser.
+  const serializedUrl = JSON.stringify(callbackUrl)
+    .replaceAll('<', '\\u003c')
+    .replaceAll('>', '\\u003e')
+    .replaceAll('&', '\\u0026')
+  const body = Buffer.from(`<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Authorization successful</title>
+<style>body{font:16px system-ui,sans-serif;max-width:34rem;margin:10vh auto;padding:0 1.25rem;color:#222}main{border:1px solid #ddd;border-radius:12px;padding:1.5rem}a{display:inline-block;margin-top:1rem;padding:.7rem 1rem;border-radius:6px;background:#222;color:white;text-decoration:none}</style>
+<main><h1>Authorization successful</h1><p>Your MCP client authorization has been approved.</p>
+<p>If you are not redirected automatically, continue manually:</p>
+<a href="${escapeHtml(callbackUrl)}" rel="noreferrer">Continue to client</a></main>
+<script nonce="${scriptNonce}">const callbackUrl = ${serializedUrl}; window.location.replace(callbackUrl);</script>
+</html>`, 'utf8')
+  response.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'content-length': String(body.byteLength),
+    'cache-control': 'no-store',
+    pragma: 'no-cache',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'no-referrer',
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${scriptNonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   })
   response.end(body)
 }
@@ -452,9 +490,8 @@ export async function resolveCimdClientDocument(clientId: string): Promise<OAuth
 
 /**
  * A deliberately small, single-operator OAuth 2.1 authorization server for the
- * MCP endpoint. It keeps the protocol state in memory: a DSH restart invalidates
- * issued access tokens and clients can simply authorize again. No proxy, tunnel,
- * database, external identity provider or hand-written cryptography is required.
+ * MCP endpoint. Client registrations and issued tokens are persisted locally so
+ * routine DSH restarts do not require operators to authorize again.
  *
  * The operator authenticates on the consent page with a dedicated OAuth admin
  * password. MCP endpoint authentication is handled separately by the HTTP layer.
@@ -464,12 +501,15 @@ export function createOAuthServer(input: {
   readonly getOperatorPassword: () => string
   /** Override the DSH_HOME client registry path in tests or embedded hosts. */
   readonly clientStorePath?: string
+  /** Override the DSH_HOME token registry path in tests or embedded hosts. */
+  readonly tokenStorePath?: string
   readonly onPersistenceError?: (error: unknown) => void
   /** Override CIMD resolution in tests or embedded hosts. */
   readonly resolveCimdClient?: CimdClientResolver
 }): OAuthServer {
   const clients = new Map<string, OAuthClient>()
   const clientStoreFile = input.clientStorePath ?? join(resolveDshHome(), 'dsh-mcp-server-pro', 'oauth-clients.json')
+  const tokenStoreFile = input.tokenStorePath ?? join(resolveDshHome(), 'dsh-mcp-server-pro', 'oauth-tokens.json')
   const pending = new Map<string, PendingAuthorization>()
   const codes = new Map<string, AuthorizationCode>()
   const accessTokens = new Map<string, AccessToken>()
@@ -479,6 +519,8 @@ export function createOAuthServer(input: {
   let lastIdentity = ''
   let wasEnabled = false
   let persistTail: Promise<void> = Promise.resolve()
+  let tokensReady: Promise<void> | undefined
+  let tokensNeedPersistence = false
 
   const clientsReady = (async (): Promise<void> => {
     try {
@@ -544,6 +586,73 @@ export function createOAuthServer(input: {
     return next
   }
 
+  const ensureTokensReady = (): Promise<void> => {
+    if (tokensReady !== undefined) return tokensReady
+    tokensReady = (async () => {
+      try {
+        const metadata = await lstat(tokenStoreFile)
+        if (!metadata.isFile() || metadata.isSymbolicLink()) throw new Error('OAuth token registry is not a regular file')
+        const parsed: unknown = JSON.parse(await readFile(tokenStoreFile, 'utf8'))
+        if (typeof parsed !== 'object' || parsed === null) throw new Error('OAuth token registry has an invalid shape')
+        const value = parsed as Record<string, unknown>
+        const current = identity()
+        if (!current.enabled || value.version !== 1 || value.issuer !== current.issuer || value.resource !== current.resource
+          || !Array.isArray(value.accessTokens) || !Array.isArray(value.refreshTokens)) return
+        for (const entry of value.accessTokens) {
+          if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
+            || !/^[A-Za-z0-9_-]{40,}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) continue
+          const token = entry[1] as Record<string, unknown>
+          if (token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()) {
+            accessTokens.set(entry[0], { resource: current.resource, expiresAt: token.expiresAt })
+          }
+        }
+        for (const entry of value.refreshTokens) {
+          if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
+            || !/^[A-Za-z0-9_-]{40,}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) continue
+          const token = entry[1] as Record<string, unknown>
+          if (typeof token.clientId === 'string' && clients.has(token.clientId)
+            && token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()) {
+            refreshTokens.set(entry[0], { clientId: token.clientId, resource: current.resource, expiresAt: token.expiresAt })
+          }
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') input.onPersistenceError?.(error)
+      }
+    })()
+    return tokensReady
+  }
+
+  const persistTokens = (): Promise<void> => {
+    const current = identity()
+    const snapshot: PersistedOAuthTokens = {
+      version: 1,
+      issuer: current.issuer,
+      resource: current.resource,
+      accessTokens: [...accessTokens.entries()],
+      refreshTokens: [...refreshTokens.entries()],
+    }
+    const next = persistTail.then(async () => {
+      const directory = dirname(tokenStoreFile)
+      await mkdir(directory, { recursive: true, mode: 0o700 })
+      try {
+        const existing = await lstat(tokenStoreFile)
+        if (!existing.isFile() || existing.isSymbolicLink()) throw new Error('Refusing to replace a non-regular OAuth token registry')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      const temporary = `${tokenStoreFile}.${randomId(8)}.tmp`
+      await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`, { flag: 'wx', mode: 0o600 })
+      try {
+        await rename(temporary, tokenStoreFile)
+      } catch (error) {
+        await unlink(temporary).catch(() => undefined)
+        throw error
+      }
+    })
+    persistTail = next.catch(() => undefined)
+    return next
+  }
+
   const identity = (): { enabled: boolean; issuer: string; resource: string } => {
     const config = input.getConfig()
     const rawIssuer = config.oauth.issuer.replace(/\/$/, '')
@@ -563,6 +672,7 @@ export function createOAuthServer(input: {
       accessTokens.clear()
       refreshTokens.clear()
       loginFailures.clear()
+      tokensNeedPersistence = true
     }
     wasEnabled = current.enabled
     lastIdentity = currentIdentity
@@ -818,11 +928,11 @@ export function createOAuthServer(input: {
     redirect.searchParams.set('code', code)
     redirect.searchParams.set('state', authorization.state)
     redirect.searchParams.set('iss', issuer)
-    response.writeHead(302, { location: redirect.toString(), 'cache-control': 'no-store', pragma: 'no-cache' })
-    response.end()
+    authorizationSuccessPage(response, redirect.toString())
   }
 
   const handleToken = async (request: IncomingMessage, response: ServerResponse, resource: string): Promise<void> => {
+    await ensureTokensReady()
     if (request.method !== 'POST') return noMethod(response, 'POST')
     const body = await readBody(request)
     if (body === undefined) return json(response, 413, { error: 'invalid_request' })
@@ -855,6 +965,15 @@ export function createOAuthServer(input: {
         expiresAt: now + REFRESH_TOKEN_TTL_MS,
       })
       cleanup(now)
+      try {
+        await persistTokens()
+      } catch (error) {
+        accessTokens.delete(accessToken)
+        refreshTokens.delete(nextRefreshToken)
+        refreshTokens.set(presentedRefreshToken, saved)
+        input.onPersistenceError?.(error)
+        return json(response, 503, { error: 'temporarily_unavailable' })
+      }
       return json(response, 200, {
         access_token: accessToken,
         token_type: 'Bearer',
@@ -899,17 +1018,35 @@ export function createOAuthServer(input: {
       tokenResponse.refresh_token = refreshToken
     }
     cleanup(now)
+    try {
+      await persistTokens()
+    } catch (error) {
+      accessTokens.delete(accessToken)
+      if (tokenResponse.refresh_token !== undefined) refreshTokens.delete(tokenResponse.refresh_token as string)
+      input.onPersistenceError?.(error)
+      return json(response, 503, { error: 'temporarily_unavailable' })
+    }
     json(response, 200, tokenResponse)
   }
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
+    // Load persisted bearer state before the MCP request guard validates a token.
+    await clientsReady
+    await ensureTokensReady()
+    const current = syncState()
+    if (tokensNeedPersistence) {
+      try {
+        await persistTokens()
+        tokensNeedPersistence = false
+      } catch (error) {
+        input.onPersistenceError?.(error)
+      }
+    }
     const pathname = (request.url ?? '/').split('?')[0] ?? '/'
     if (!isReservedPath(pathname)) return false
-    const current = syncState()
     if (!current.enabled) {
       json(response, 404, { error: 'not_found' })
       return true
     }
-    await clientsReady
     if (pathname === '/.well-known/oauth-protected-resource'
       || pathname === `/.well-known/oauth-protected-resource${input.getConfig().http.path}`) {
       if (request.method !== 'GET') noMethod(response, 'GET')
@@ -940,7 +1077,12 @@ export function createOAuthServer(input: {
   return {
     isReservedPath,
     handle,
-    syncConfig: () => { syncState() },
+    syncConfig: () => {
+      syncState()
+      if (tokensNeedPersistence) {
+        void persistTokens().then(() => { tokensNeedPersistence = false }).catch((error: unknown) => input.onPersistenceError?.(error))
+      }
+    },
     isEnabled: () => syncState().enabled,
     validateAccessToken: (token) => {
       const current = syncState()

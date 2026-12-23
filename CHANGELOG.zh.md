@@ -6,6 +6,12 @@ DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 - 两份文件的**版本标题必须完全一致**（集合与顺序），由 `tools/check-docs.mjs` 强制检查——发布时漏写中文条目会让检查失败，中文读者不会悄悄落后一个版本。
 - 版本号遵循 SemVer；项目仍是 pre-1.0，所以 minor 是功能，patch 是修复或文档。
 
+## 0.63.3
+
+- **修复嵌入式客户端的 OAuth 授权跳转**：用户批准后，授权端点返回禁止缓存的 HTTP 200 成功页面，通过 `window.location.replace` 跳转到客户端回调地址；同时提供手动继续链接作为备用。回调地址经过安全序列化，内联脚本使用独立 CSP nonce。
+- **OAuth Token 重启持久化**：Access Token 与 Refresh Token 状态保存到本地，并在 Bearer Token 验证前恢复；重启 DSH 不再导致已签发 Token 失效。OAuth 身份发生变化时清理旧 Token。
+- **回归测试**：更新中间跳转页面测试，并增加重启后 Token 恢复及 Refresh Token 轮换测试。
+
 ## 0.63.2
 
 - **统一插件显示名称并迁移 desktop profile 的 bundle 标识**：聊天侧边栏和设置页统一显示为 DSH MCP Server Pro；将 desktop profile 中原有配置覆盖项从已废弃的 dsh-mcp-server-pro-server 标识迁移到 dsh-mcp-server-pro，保留原端点设置与工具权限策略。
