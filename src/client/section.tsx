@@ -5,7 +5,8 @@ import { DEFAULT_AGENT_TOOLS } from '../defaults.js'
 import type { AgentToolCatalogEntry, AgentToolCatalogGroupBy, EndpointStatus } from '../status.js'
 import type { SettingsPathOp, SettingsScopeSnapshot } from './contract.js'
 import { groupAgentTools } from './agent-tool-groups.js'
-import { GROUPS, formatList, parseNumberDraft, parseList, pathKey, readPath, type FieldSpec, type GroupSpec } from './fields.js'
+import { AGENT_TOOLS_MASTER_FIELD, GROUPS, formatList, parseNumberDraft, parseList, pathKey, readPath, type FieldSpec, type GroupSpec } from './fields.js'
+import { ReadmeContent } from './readme.js'
 import {
   CHANNEL_LAUNCH_COMMAND,
   clientSnippet,
@@ -742,8 +743,6 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
         </div>
       )}
       {heading === true && backToConversation === undefined && <h2 className="dshmcp_heading">{t('page.title')}</h2>}
-      <p className="dshmcp_intro">{t('intro')}</p>
-
       {snapshot.status === 'loading' && <p className="dshmcp_note">{t('state.loading')}</p>}
       {snapshot.status === 'unavailable' && <p className="dshmcp_error">{t('state.unavailable')}</p>}
       {snapshot.status === 'ready' && !snapshot.writable && <p className="dshmcp_note">{t('state.readonly')}</p>}
@@ -751,7 +750,6 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
       {/* The status route answers `undefined` on a host that mounts none. Saying so is
           better than an unexplained missing badge: the panel is honest about what it
           could not observe. */}
-      {!statusRead && <p className="dshmcp_note">{t('state.statusUnknown')}</p>}
 
       <nav className="dshmcp_tabs" role="tablist" aria-label={t('tabs.label')}>
         {(['overview', 'tools', 'agentTools', 'skills', 'settings'] as const).map((tab) => (
@@ -760,7 +758,10 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
             className={'dshmcp_tab' + (activeTab === tab ? ' dshmcp_tabActive' : '')}
             type="button"
             role="tab"
+            id={`dshmcp-tab-${tab}`}
+            aria-controls={`dshmcp-panel-${tab}`}
             aria-selected={activeTab === tab}
+            tabIndex={activeTab === tab ? 0 : -1}
             onClick={() => setActiveTab(tab)}
           >
             {t('tabs.' + tab)}
@@ -771,7 +772,26 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
         ))}
       </nav>
 
-      {GROUPS.filter((group) => activeTab === 'tools' ? group.id === 'tools' : activeTab === 'agentTools' ? group.id === 'agentTools' : activeTab === 'skills' ? group.id === 'skills' : activeTab === 'settings' ? !['tools', 'agentTools', 'skills'].includes(group.id) : false).map((group) => (
+      <div className="dshmcp_tabPanel" role="tabpanel" id={`dshmcp-panel-${activeTab}`} aria-labelledby={`dshmcp-tab-${activeTab}`} key={activeTab}>
+      {activeTab === 'overview' && <ReadmeContent />}
+
+      {activeTab === 'agentTools' && (
+        <section className="dshmcp_group dshmcp_agentToolsMaster">
+          <h3 className="dshmcp_groupTitle">{t('group.agentTools.masterTitle')}</h3>
+          <p className="dshmcp_groupDesc">{t('group.agentTools.masterDescription')}</p>
+          <div className="dshmcp_rows">
+            <FieldRow
+              t={t}
+              field={AGENT_TOOLS_MASTER_FIELD}
+              value={readPath(value, AGENT_TOOLS_MASTER_FIELD.path)}
+              disabled={!writable}
+              onWrite={(next) => { void write(AGENT_TOOLS_MASTER_FIELD.path, next) }}
+            />
+          </div>
+        </section>
+      )}
+
+      {GROUPS.filter((group) => activeTab === 'tools' ? group.id === 'tools' : activeTab === 'agentTools' ? group.id === 'agentTools' : activeTab === 'skills' ? group.id === 'skills' : activeTab === 'settings' ? ['endpoint', 'oauth', 'session', 'limits', 'approval'].includes(group.id) : false).map((group) => (
         <div key={group.id}>
           <Group
             t={t}
@@ -901,7 +921,8 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
         </div>
       ))}
 
-      {activeTab === 'overview' && <>
+      {activeTab === 'settings' && <>
+      {!statusRead && <p className="dshmcp_note">{t('state.statusUnknown')}</p>}
       <section className="dshmcp_group">
         <h3 className="dshmcp_groupTitle">{t('group.auth.title')}</h3>
         <p className="dshmcp_groupDesc">{t('group.auth.description')}</p>
@@ -935,6 +956,7 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
 
       {url !== undefined && <StdioChannelConfig t={t} url={url} token={status?.token} />}
       </>}
+      </div>
     </div>
   )
 }

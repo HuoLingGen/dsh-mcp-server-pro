@@ -87,12 +87,6 @@ export const GROUPS: readonly GroupSpec[] = [
       { kind: 'toggle', path: ['tools', 'sessionPrompt'], label: 'field.tools.sessionPrompt', hint: 'field.tools.sessionPrompt.hint' },
       { kind: 'toggle', path: ['tools', 'files'], label: 'field.tools.files', hint: 'field.tools.files.hint' },
       { kind: 'toggle', path: ['tools', 'shell'], label: 'field.tools.shell', hint: 'field.tools.shell.hint' },
-      {
-        kind: 'toggle',
-        path: ['tools', 'agentTools'],
-        label: 'field.tools.agentTools',
-        hint: 'field.tools.agentTools.hint',
-      },
       { kind: 'toggle', path: ['tools', 'trace'], label: 'field.tools.trace', hint: 'field.tools.trace.hint' },
       {
         kind: 'toggle',
@@ -193,6 +187,14 @@ export const GROUPS: readonly GroupSpec[] = [
     ],
   },
 ]
+
+/** The direct Agent-tool entry switch belongs with its discovery catalogue. */
+export const AGENT_TOOLS_MASTER_FIELD: FieldSpec = {
+  kind: 'toggle',
+  path: ['tools', 'agentTools'],
+  label: 'field.tools.agentTools',
+  hint: 'field.tools.agentTools.hint',
+}
 
 /** Read one path out of a resolved settings value. */
 export function readPath(value: unknown, path: readonly string[]): unknown {

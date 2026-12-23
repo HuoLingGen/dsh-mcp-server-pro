@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { GROUPS, formatList, parseList, parseNumberDraft, readPath } from '../src/client/fields.js'
+import { AGENT_TOOLS_MASTER_FIELD, GROUPS, formatList, parseList, parseNumberDraft, readPath } from '../src/client/fields.js'
 import { dialableEndpoint, endpointUrl } from '../src/client/snippet.js'
 import { normalizeConfig } from '../src/config.js'
 import { en, zh } from '../src/client/locales.js'
@@ -56,7 +56,7 @@ beforeAll(async () => {
     : ['-c', manifest.scripts.build as string]
   await run(buildShell, buildArgs, {
     cwd: ROOT,
-    env: { ...process.env, PATH: `${join(ROOT, 'node_modules', '.bin')}:${process.env.PATH ?? ''}` },
+    env: { ...process.env, PATH: `${join(ROOT, 'node_modules', '.bin')}${delimiter}${process.env.PATH ?? ''}` },
   })
   bundle = await readFile(join(ROOT, 'lib/client.js'), 'utf8')
 }, 180_000)
@@ -164,9 +164,18 @@ describe('the settings panel separates its long tool and skill lists', () => {
     expect(section).toContain("activeTab === 'tools' ? group.id === 'tools'")
     expect(section).toContain("activeTab === 'agentTools' ? group.id === 'agentTools'")
     expect(section).toContain("activeTab === 'skills' ? group.id === 'skills'")
-    expect(zh['tabs.tools']).toBe('工具开关')
-    expect(styles).toContain('nav.dshmcp_tabs>button.dshmcp_tab[aria-selected="true"]')
-    expect(styles).toContain('border-bottom-color:var(--dsw-alias-brand-primary)')
+    expect(zh['tabs.tools']).toBe('核心工具')
+    expect(zh['tabs.settings']).toBe('端口设置')
+    expect(section).toContain('AGENT_TOOLS_MASTER_FIELD')
+    expect(section).toContain("activeTab === 'overview' && <ReadmeContent />")
+    expect(section).toContain("activeTab === 'settings' && <>")
+    expect(styles).toContain('.dshmcp nav.dshmcp_tabs>button.dshmcp_tab[aria-selected="true"]')
+    expect(styles).toContain('border-bottom-color:var(--dsw-alias-brand-primary)!important')
+    expect(styles).toContain('visibility:visible!important')
+    expect(styles).not.toContain('all:unset!important')
+    expect(styles).toContain("export const CLIENT_ID = 'dsh-mcp-server-pro'")
+    expect(styles).toContain("const existing = document.querySelector('style[data-plugin-css=\"' + CLIENT_ID + '\"]')")
+    expect(styles).toContain('existing.textContent = CSS')
   })
 })
 
@@ -362,15 +371,14 @@ describe('every declared field points at something real', () => {
     // control that silently discards the operator's edit, which is invisible in
     // review and invisible in the UI. Nineteen paths make that a real risk.
     const config = normalizeConfig({})
-    for (const group of GROUPS) {
-      for (const field of group.fields) {
-        expect(readPath(config, field.path), `no value at ${field.path.join('.')}`).not.toBeUndefined()
-      }
+    const fields = [...GROUPS.flatMap((group) => group.fields), AGENT_TOOLS_MASTER_FIELD]
+    for (const field of fields) {
+      expect(readPath(config, field.path), `no value at ${field.path.join('.')}`).not.toBeUndefined()
     }
   })
 
   it('exposes plugin-tool inclusion and built-in policy controls', () => {
-    const paths = GROUPS.flatMap((group) => group.fields.map((field) => field.path.join('.')))
+    const paths = [...GROUPS.flatMap((group) => group.fields.map((field) => field.path.join('.'))), AGENT_TOOLS_MASTER_FIELD.path.join('.')]
     expect(paths).toContain('tools.agentTools')
     expect(paths).toContain('agentTools.includePluginTools')
     expect(paths).toContain('agentTools.policy.blacklist')
@@ -429,7 +437,7 @@ describe('number field drafts', () => {
 })
 
 describe('panel field invariants', () => {
-  const fields = GROUPS.flatMap((group) => group.fields)
+  const fields = [...GROUPS.flatMap((group) => group.fields), AGENT_TOOLS_MASTER_FIELD]
   it('declares every field path once, with no path shadowing another', () => {
     const keys = fields.map((field) => field.path.join('.'))
     expect(new Set(keys).size, keys.join(',')).toBe(keys.length)
