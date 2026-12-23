@@ -16,9 +16,11 @@ export const NS = 'dsh-mcp-server-pro'
 export const zh: Record<string, string> = {
   nav: 'DSH MCP Server Pro',
   'page.title': 'DSH MCP Server Pro 设置',
+  'page.back': '返回会话',
   intro: '把当前 DSH 实例作为 MCP 服务释放出去，供其他 agent 创建工作区、新建会话、读写文件与执行命令。修改即时生效，无需重启。',
   'tabs.label': '设置分类',
   'tabs.overview': '概览',
+  'tabs.tools': '工具开关',
   'tabs.agentTools': 'Agent 工具',
   'tabs.skills': 'Skills',
   'tabs.settings': '其他设置',
@@ -203,9 +205,11 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
   nav: 'DSH MCP Server Pro',
   'page.title': 'DSH MCP Server Pro settings',
+  'page.back': 'Back to session',
   intro: 'Expose this DSH instance as an MCP server, so other agents can create workspaces, start sessions, read and write files, and run commands. Changes apply immediately; no restart.',
   'tabs.label': 'Settings categories',
   'tabs.overview': 'Overview',
+  'tabs.tools': 'Tool switches',
   'tabs.agentTools': 'Agent tools',
   'tabs.skills': 'Skills',
   'tabs.settings': 'Other settings',

@@ -157,6 +157,19 @@ describe('the main chat sidebar hosts the MCP panel', () => {
   })
 })
 
+describe('the settings panel separates its long tool and skill lists', () => {
+  it('keeps MCP tool-group switches apart from direct Agent tool permissions', async () => {
+    const section = await readFile(join(ROOT, 'src/client/section.tsx'), 'utf8')
+    const styles = await readFile(join(ROOT, 'src/client/styles.ts'), 'utf8')
+    expect(section).toContain("activeTab === 'tools' ? group.id === 'tools'")
+    expect(section).toContain("activeTab === 'agentTools' ? group.id === 'agentTools'")
+    expect(section).toContain("activeTab === 'skills' ? group.id === 'skills'")
+    expect(zh['tabs.tools']).toBe('工具开关')
+    expect(styles).toContain('nav.dshmcp_tabs>button.dshmcp_tab[aria-selected="true"]')
+    expect(styles).toContain('border-bottom-color:var(--dsw-alias-brand-primary)')
+  })
+})
+
 describe('the Plugins page renders the same configuration panel', () => {
   it('registers into the bundle-configuration seat under this package name', async () => {
     // The page dispatches `plugins.bundle.config` with `entryKey = pkg.name`
@@ -187,7 +200,8 @@ describe('the Plugins page renders the same configuration panel', () => {
     // snapshot, so there is no second copy to fall out of step.
     const source = await readFile(join(ROOT, 'src/client/index.tsx'), 'utf8')
     expect(source.match(/buildStore\(ctx\)/g)).toHaveLength(1)
-    expect(source.match(/inject: \(\) => \(\{ store, tokenFile: FALLBACK_TOKEN_FILE \}\)/g)).toHaveLength(2)
+    expect(source).toContain("inject: () => ({ store, tokenFile: FALLBACK_TOKEN_FILE, backToConversation })")
+    expect(source).toContain("inject: () => ({ store, tokenFile: FALLBACK_TOKEN_FILE })")
   })
 
   it('draws its own heading, because the page container supplies none', async () => {
@@ -197,8 +211,17 @@ describe('the Plugins page renders the same configuration panel', () => {
     // the settings entry must not get a second one.
     const section = await readFile(join(ROOT, 'src/client/section.tsx'), 'utf8')
     const index = await readFile(join(ROOT, 'src/client/index.tsx'), 'utf8')
-    expect(section).toContain("{heading === true && <h2 className=\"dshmcp_heading\">{t('page.title')}</h2>}")
+    expect(section).toContain("{heading === true && backToConversation !== undefined && (")
+    expect(section).toContain("{t('page.back')}")
+    expect(section).toContain("{heading === true && backToConversation === undefined && <h2 className=\"dshmcp_heading\">{t('page.title')}</h2>}")
     expect(index).toContain('<McpSection {...props} heading />')
+  })
+
+  it('uses the host layout service to return from the main panel to the conversation', async () => {
+    const source = await readFile(join(ROOT, 'src/client/index.tsx'), 'utf8')
+    expect(source).toContain("export const inject = ['slots', 'locale', 'configForms', 'layout']")
+    expect(source).toContain("ctx.get('layout')")
+    expect(source).toContain('selectPanel(null)')
   })
 })
 

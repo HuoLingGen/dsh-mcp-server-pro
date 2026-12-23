@@ -21,11 +21,11 @@ import './styles.js'
  * Cordis service names this bundle needs before it can register.
  *
  * These are *services*, not packages — a separate list from any
- * `dsh.client.inject` of package names. `configForms` is the settings domain's
- * service and is the only thing that can build this page's data layer, so
- * waiting for it is correct rather than costly.
+ * `dsh.client.inject` of package names. `configForms` builds the shared settings
+ * data layer; `layout` owns the host's main-area panel selection and is used by
+ * the page's return-to-session action.
  */
-export const inject = ['slots', 'locale', 'configForms']
+export const inject = ['slots', 'locale', 'configForms', 'layout']
 
 /**
  * The Host plugin entry id whose configuration this page edits.
@@ -137,6 +137,14 @@ export function apply(ctx: ClientContext): void {
   }
 
   const store = buildStore(ctx)
+  // The host's layout service owns the main-area panel selection. Clearing the
+  // selected panel restores the conversation without changing its session.
+  const backToConversation = () => {
+    const layout = ctx.get('layout')
+    if (layout === null || typeof layout !== 'object') return
+    const hostLayout = layout as { selectPanel?: (panel: null) => void }
+    if (typeof hostLayout.selectPanel === 'function') hostLayout.selectPanel(null)
+  }
 
   // The main chat sidebar has a dedicated panel-list slot. Its id must match the
   // key registered in `main`, otherwise the sidebar opens a missing panel.
@@ -157,7 +165,7 @@ export function apply(ctx: ClientContext): void {
           name: 'main',
           key: 'dsh-mcp-server-pro',
           locale: NS,
-          inject: () => ({ store, tokenFile: FALLBACK_TOKEN_FILE }),
+          inject: () => ({ store, tokenFile: FALLBACK_TOKEN_FILE, backToConversation }),
         },
         McpMainPage,
       ))

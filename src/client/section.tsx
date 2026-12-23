@@ -52,6 +52,8 @@ export interface SectionProps {
    * title at all, so that cell asks for one.
    */
   heading?: boolean
+  /** Return from the full main-area panel to the conversation view. */
+  backToConversation?: () => void
 }
 
 /**
@@ -638,9 +640,9 @@ function SkillBlacklistCatalog({
   )
 }
 
-export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
+export function McpSection({ t, store, tokenFile, heading, backToConversation }: SectionProps) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
-  const [activeTab, setActiveTab] = useState<'overview' | 'agentTools' | 'skills' | 'settings'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'tools' | 'agentTools' | 'skills' | 'settings'>('overview')
   const [writeError, setWriteError] = useState(false)
   const [status, setStatus] = useState<EndpointStatus>()
   const [statusRead, setStatusRead] = useState(false)
@@ -728,7 +730,18 @@ export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
 
   return (
     <div className="dshmcp">
-      {heading === true && <h2 className="dshmcp_heading">{t('page.title')}</h2>}
+      {heading === true && backToConversation !== undefined && (
+        <div className="dshmcp_pageTop">
+          <button className="dshmcp_back" type="button" onClick={backToConversation}>
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M10 3.5 5.5 8l4.5 4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>{t('page.back')}</span>
+          </button>
+          <h2 className="dshmcp_heading">{t('page.title')}</h2>
+        </div>
+      )}
+      {heading === true && backToConversation === undefined && <h2 className="dshmcp_heading">{t('page.title')}</h2>}
       <p className="dshmcp_intro">{t('intro')}</p>
 
       {snapshot.status === 'loading' && <p className="dshmcp_note">{t('state.loading')}</p>}
@@ -741,7 +754,7 @@ export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
       {!statusRead && <p className="dshmcp_note">{t('state.statusUnknown')}</p>}
 
       <nav className="dshmcp_tabs" role="tablist" aria-label={t('tabs.label')}>
-        {(['overview', 'agentTools', 'skills', 'settings'] as const).map((tab) => (
+        {(['overview', 'tools', 'agentTools', 'skills', 'settings'] as const).map((tab) => (
           <button
             key={tab}
             className={'dshmcp_tab' + (activeTab === tab ? ' dshmcp_tabActive' : '')}
@@ -751,13 +764,14 @@ export function McpSection({ t, store, tokenFile, heading }: SectionProps) {
             onClick={() => setActiveTab(tab)}
           >
             {t('tabs.' + tab)}
+            {tab === 'tools' && <span className="dshmcp_tabCount">{GROUPS.find((group) => group.id === 'tools')?.fields.length ?? 0}</span>}
             {tab === 'agentTools' && <span className="dshmcp_tabCount">{status?.agentToolCatalog?.tools?.length ?? 0}</span>}
             {tab === 'skills' && <span className="dshmcp_tabCount">{status?.skillCatalog?.skills?.length ?? 0}</span>}
           </button>
         ))}
       </nav>
 
-      {GROUPS.filter((group) => activeTab === 'agentTools' ? group.id === 'agentTools' : activeTab === 'skills' ? group.id === 'skills' : activeTab === 'settings' ? group.id !== 'agentTools' && group.id !== 'skills' : false).map((group) => (
+      {GROUPS.filter((group) => activeTab === 'tools' ? group.id === 'tools' : activeTab === 'agentTools' ? group.id === 'agentTools' : activeTab === 'skills' ? group.id === 'skills' : activeTab === 'settings' ? !['tools', 'agentTools', 'skills'].includes(group.id) : false).map((group) => (
         <div key={group.id}>
           <Group
             t={t}
