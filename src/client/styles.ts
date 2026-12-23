@@ -15,14 +15,16 @@ export const CLIENT_ID = 'dsh-mcp-server-pro'
 
 /** Panel stylesheet. */
 export const CSS = `
-.dshmcp{box-sizing:border-box;width:100%;height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:24px;padding:28px clamp(24px,4vw,48px) 48px;overflow:auto;scrollbar-width:thin;scrollbar-gutter:stable;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}
-.dshmcp>*{box-sizing:border-box;width:100%;max-width:760px;min-width:0}
+.dshmcp{box-sizing:border-box;width:100%;height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:20px;padding:24px clamp(18px,2.8vw,36px) 40px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l2) transparent;scrollbar-gutter:stable;color:var(--dsw-alias-label-primary);font-size:13px;line-height:18px}
+.dshmcp>*{box-sizing:border-box;width:100%;max-width:none;min-width:0}
 .dshmcp::-webkit-scrollbar{width:8px;height:8px}
 .dshmcp::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:999px}
 .dshmcp::-webkit-scrollbar-track{background:transparent}
+.dshmcp::-webkit-scrollbar-thumb:hover{background:var(--dsw-alias-label-tertiary)}
 .dshmcp_heading{margin:0;font-size:15px;line-height:22px;font-weight:600}
 .dshmcp_intro{margin:0;color:var(--dsw-alias-label-secondary)}
 .dshmcp_group{display:flex;flex-direction:column;gap:10px}
+.dshmcp>div>.dshmcp_group,.dshmcp>.dshmcp_group{padding:16px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}
 .dshmcp_groupTitle{margin:0;font-size:13px;font-weight:600}
 .dshmcp_groupDesc{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:17px}
 .dshmcp_rows{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;overflow:hidden}
@@ -47,6 +49,13 @@ button.dshmcp_btn[disabled]{opacity:.5;cursor:default}
 .dshmcp_code{box-sizing:border-box;width:100%;margin:0;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:17px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-l2,var(--dsw-alias-interactive-bg-hover));border:1px solid var(--dsw-alias-border-l1);border-radius:8px;white-space:pre;overflow-x:auto;resize:vertical}
 .dshmcp_error{margin:0;padding:8px 10px;font-size:12px;color:var(--dsw-alias-label-error,var(--dsw-alias-label-primary));background:var(--dsw-alias-bg-error,var(--dsw-alias-interactive-bg-hover));border-radius:8px}
 .dshmcp_note{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:17px}
+@media (max-width:720px){
+.dshmcp{gap:16px;padding:18px 14px 28px}
+.dshmcp>div>.dshmcp_group,.dshmcp>.dshmcp_group{padding:13px;border-radius:10px}
+.dshmcp_row{gap:10px;padding:10px}
+.dshmcp_rowStack .dshmcp_control{flex-wrap:wrap}
+.dshmcp_rowStack .dshmcp_control>.dshmcp_input{max-width:none}
+}
 `
 
 /**
