@@ -194,3 +194,10 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - DSH 进程命令行/所有者信息读取受到 Access denied 限制；未提权绕过。OAuth 数据目录仅核对了文件名、大小和时间戳，没有读取凭据值。
 
 **当前判断：** DSH HTTP listener 已恢复或至少已在本轮复核时处于监听状态，但还不能确认它加载的是本地 `b77133f` 构建。下一步必须先恢复 `plugin_manager.list_plugins` 的可用性，确认精确插件 ID、版本和路径，再决定是否需要 reload；随后才能做已认证 MCP Events 协议和真实 ChatGPT webhook 验证。
+
+### 9.1 只读 smoke 验证补充
+
+- `scripts/smoke.mjs` 默认查找的 `C:\Users\aming\.dsh\dsh-mcp-server-pro\token` 文件不存在，因此首次只读 smoke 检查在握手前停止。
+- 随后使用 Profile 中该插件的 `auth.token` 配置值作为 Bearer 凭据重试，`http://127.0.0.1:8790/mcp` 返回 HTTP 401；该配置值不是此端点接受的 Bearer 凭据，不能据此继续判断 MCP 初始化或 Events 能力。
+- 没有运行 `scripts/exercise.mjs`：该脚本会创建真实 DSH session 并触发真实模型调用，且当前尚无已确认可用的测试凭据；不应在凭据和运行版本未确认前启动有副作用的验收流程。
+- 因而当前仍缺少已认证 `initialize`、`tools/list`、`dsh_info` 的运行时证据。下一步需先由用户/DSH 管理界面确认可用于本地 smoke 的授权方式，或批准 `plugin_manager.list_plugins` 的单次只读调用。
