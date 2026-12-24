@@ -710,8 +710,16 @@ export class GptEvents {
   }
 
   private pruneMessages(): void {
-    if (this.store.messages.length <= MAX_MESSAGES) return
     const pendingMessageIds = new Set(this.store.deliveries.map((entry) => entry.event.data.message_id))
+    const activeSubscriptionIds = new Set(this.store.subscriptions.map((entry) => entry.id))
+    // Drop message bodies that are no longer reachable through any retained
+    // subscription. Keep audience-empty messages: they are intentionally queued
+    // for the first subscriber and are bounded separately by MAX_UNASSIGNED_MESSAGES.
+    this.store.messages = this.store.messages.filter((message) =>
+      message.audience.length === 0
+      || message.audience.some((subscriptionId) => activeSubscriptionIds.has(subscriptionId))
+      || pendingMessageIds.has(message.id))
+    if (this.store.messages.length <= MAX_MESSAGES) return
     const retainFrom = Math.max(0, this.store.messages.length - MAX_MESSAGES)
     this.store.messages = this.store.messages.filter((message, index) =>
       index >= retainFrom || pendingMessageIds.has(message.id) || message.audience.length === 0)
