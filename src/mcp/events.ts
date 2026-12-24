@@ -610,6 +610,7 @@ export class GptEvents {
     this.flushing = true
     try {
       await this.ensureReady()
+      await this.pruneInactiveSubscriptions()
       for (;;) {
         const delivery = this.store.deliveries.find((entry) => entry.nextAttemptAt <= Date.now())
         if (delivery === undefined) return
@@ -663,6 +664,22 @@ export class GptEvents {
         })
       }
     } finally { this.flushing = false }
+  }
+
+  /** Reclaim expired or revoked subscriptions even when they have no pending deliveries. */
+  private async pruneInactiveSubscriptions(): Promise<void> {
+    const now = Date.now()
+    const isInactive = (subscription: EventSubscription) =>
+      Date.parse(subscription.refreshBefore) <= now || !this.ownerIsActive(subscription.owner)
+    if (!this.store.subscriptions.some(isInactive)) return
+
+    await this.mutate(() => {
+      const inactiveIds = new Set(this.store.subscriptions.filter(isInactive).map((subscription) => subscription.id))
+      if (inactiveIds.size === 0) return
+      this.store.subscriptions = this.store.subscriptions.filter((subscription) => !inactiveIds.has(subscription.id))
+      this.store.deliveries = this.store.deliveries.filter((delivery) => !inactiveIds.has(delivery.subscriptionId))
+      this.pruneMessages()
+    })
   }
 
   private ownerIsActive(owner: string): boolean {

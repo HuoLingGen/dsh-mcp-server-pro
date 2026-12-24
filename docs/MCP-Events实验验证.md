@@ -229,3 +229,12 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - 本轮未修改 Vitest 配置、依赖或源码；未读取 OAuth 凭据值；未重载插件、重启 DSH、Push 或发布。插件清单和真实 ChatGPT webhook 仍待有授权的运行环境确认。
 
 **下一步：** 在普通 Windows PowerShell 终端运行 `pnpm test`（或由用户授权的 CI 运行环境执行）；获得只读 `plugin_manager.list_plugins` 权限后核实实际加载版本，再进行经过用户确认的 Events 端到端验收。
+
+### 9.5 空闲失效订阅回收
+
+- 静态审查发现：原 `flush()` 只会在遍历待投递 webhook 时清理过期或授权失效的订阅。如果订阅没有待投递记录，它可能一直留在持久化 store 中并占用 `MAX_SUBSCRIPTIONS` 配额。
+- 在 `flush()` 的投递循环之前增加独立清理步骤：回收租约已过期或 `isOwnerActive` 已确认失效的订阅，同时删除其待投递记录；保留消息 audience 中的原订阅 ID，避免将原本发给旧订阅的消息重新分配给其他订阅。清理沿用现有串行 `mutate()` 和原子持久化路径。
+- 已确认生产生命周期会在 `oauth.prepare()` 完成后调用 `gptEvents.start()`，并在插件 effect dispose 时停止，因此新增清理逻辑会随现有 2 秒投递 sweep 周期运行；无需增加新的 timer 或修改插件生命周期。
+- 新增两条回归测试：无待投递记录的过期订阅回收；无待投递记录的授权撤销订阅回收。`mcp-events.test.ts` 用例数由 14 增至 16，三个重点测试文件合计 34 个用例定义。
+- 验证：`pnpm run typecheck` 被 pnpm 全局 store operation lock 的 Windows Access Denied 阻止；直接执行项目本地 `tsc.cmd --noEmit` 和 `tsc.cmd -p tsconfig.client.json` 均退出码 0，`git diff --check` 通过。Vitest 本轮未执行，不能据此认定新增断言通过。
+- 本轮尚未提交；没有修改依赖、Vite/Vitest 配置或 OAuth 凭据，没有触碰 `.tmp-build/`，没有 Push、发布、部署或重载插件。

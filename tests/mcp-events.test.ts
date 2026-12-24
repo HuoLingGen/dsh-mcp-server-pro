@@ -184,6 +184,44 @@ describe('MCP Events GPT inbox', () => {
     expect(delivered).toHaveLength(0)
   })
 
+  it('reclaims expired subscriptions even when they have no pending deliveries', async () => {
+    const post = async (_url: string, _headers: Record<string, string>, body: string) => {
+      const payload = JSON.parse(body) as Record<string, unknown>
+      return { status: 200, body: JSON.stringify({ challenge: payload.challenge }) }
+    }
+    const events = new GptEvents({ storePath, post })
+    await events.subscribe(owner, {
+      name: GPT_MESSAGE_EVENT,
+      arguments: {},
+      delivery: { mode: 'webhook', url: 'https://receiver.example.test/expired', secret },
+      ttlMs: 1,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+
+    await (events as unknown as { flush: () => Promise<void> }).flush()
+    const persisted = JSON.parse(await readFile(storePath, 'utf8')) as { subscriptions: unknown[] }
+    expect(persisted.subscriptions).toHaveLength(0)
+  })
+
+  it('reclaims revoked subscriptions even when they have no pending deliveries', async () => {
+    let active = true
+    const post = async (_url: string, _headers: Record<string, string>, body: string) => {
+      const payload = JSON.parse(body) as Record<string, unknown>
+      return { status: 200, body: JSON.stringify({ challenge: payload.challenge }) }
+    }
+    const events = new GptEvents({ storePath, post, isOwnerActive: () => active })
+    await events.subscribe(owner, {
+      name: GPT_MESSAGE_EVENT,
+      arguments: {},
+      delivery: { mode: 'webhook', url: 'https://receiver.example.test/revoked-idle', secret },
+    })
+    active = false
+
+    await (events as unknown as { flush: () => Promise<void> }).flush()
+    const persisted = JSON.parse(await readFile(storePath, 'utf8')) as { subscriptions: unknown[] }
+    expect(persisted.subscriptions).toHaveLength(0)
+  })
+
   it('rejects insecure callback URLs and malformed signing secrets before network access', async () => {
     const post = vi.fn()
     const events = new GptEvents({ storePath, post })
