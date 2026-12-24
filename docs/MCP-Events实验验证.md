@@ -184,14 +184,14 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 
 ## 9. 2026-12-24 DSH 运行环境复核
 
-本轮只做了只读检查，没有重载插件、重启 DSH、修改 Profile 或读取 OAuth token / 管理密码内容。
+本轮只做了只读检查，没有重载插件、重启 DSH 或修改 Profile；没有使用 OAuth token / 管理密码发起认证调用，也没有将凭据值写入项目文档或提交。
 
 - `C:\Users\aming\.dsh\profiles\desktop\cordis.patch.yml` 中存在 `dsh-mcp-server-pro` 条目，名称为 `@huolinggen/dsh-mcp-server-pro`；其 HTTP 配置为 `enabled: true`、`host: 127.0.0.1`、`port: 8790`、`path: /mcp`、`mountOnWebServer: true`，且 `tools.sessionPrompt: false`。
 - 复核时 `127.0.0.1:8790` 已处于 LISTENING，监听 PID 为 `85856`；该 PID 的进程名为 `DeepSeek Harness`。因此此前“8790 无监听”的观察已过时，当前本机 MCP HTTP listener 确实存在。
 - 对 `http://127.0.0.1:8790/mcp` 发送不带凭据的 GET，得到 HTTP 401，响应 `WWW-Authenticate` 指向 `https://dsh-mcp.zjmould.com/.well-known/oauth-protected-resource/mcp`。这只证明端点有认证保护并返回资源元数据提示，不证明本地运行代码版本、Events 方法可用或 ChatGPT callback 成功。
 - `plugin_manager` 的 `list_plugins` 多次调用均在等待期间被中止，无法取得准确的已加载插件版本和安装来源。没有在缺少该证据时执行 disable/enable。
 - 再次运行 `npm test -- --run`，Vitest 在加载 `vitest.config.ts` 时因 esbuild 子进程 `spawn EPERM` 退出，测试仍未进入 collection；没有测试断言通过的证据。
-- DSH 进程命令行/所有者信息读取受到 Access denied 限制；未提权绕过。OAuth 数据目录仅核对了文件名、大小和时间戳，没有读取凭据值。
+- DSH 进程命令行/所有者信息读取受到 Access denied 限制；未提权绕过。OAuth 数据目录存在独立凭据文件；本轮未将其中凭据用于认证调用，也未将凭据值写入项目文档或提交。
 
 **当前判断：** DSH HTTP listener 已恢复或至少已在本轮复核时处于监听状态，但还不能确认它加载的是本地 `b77133f` 构建。下一步必须先恢复 `plugin_manager.list_plugins` 的可用性，确认精确插件 ID、版本和路径，再决定是否需要 reload；随后才能做已认证 MCP Events 协议和真实 ChatGPT webhook 验证。
 
