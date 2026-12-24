@@ -370,7 +370,9 @@ export class GptEvents {
       if (subscription.owner === undefined || !this.store.messages.some((message) => message.id === published.id && message.audience.includes(subscription.id))) continue
       this.notifyInboxUpdated(gptInboxUri(subscription.id, published.id))
     }
-    void this.flush().catch((error: unknown) => this.onError('webhook delivery failed', error))
+    if (this.store.deliveries.some((delivery) => delivery.nextAttemptAt <= Date.now())) {
+      void this.flush().catch((error: unknown) => this.onError('webhook delivery failed', error))
+    }
     return published
   }
 
