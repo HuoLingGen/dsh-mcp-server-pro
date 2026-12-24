@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import type { AddressInfo } from 'node:net'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { defaultConfig } from '../src/defaults.js'
 import { createOAuthServer, isPublicCimdAddress, shouldUseCimdProxy, validateCimdClientDocument } from '../src/mcp/oauth.js'
@@ -365,6 +365,59 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(replay.status).toBe(400)
       expect(running.oauth.validateAccessToken(second.access_token)).toBe(false)
     } finally {
+      await running.close()
+    }
+  })
+
+  it('restores prior replay-fingerprint expiries when a refresh rotation cannot be persisted', async () => {
+    const running = await startOAuth()
+    const restoreDateNow = vi.spyOn(Date, 'now')
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+      const verifier = randomBytes(32).toString('base64url')
+      const authorization = await authorize({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, verifier })
+      const issued = await exchange({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, code: authorization.code, verifier })
+      expect(issued.status).toBe(200)
+      const original = await issued.json() as { access_token: string; refresh_token: string }
+      const refresh = (refreshToken: string) => fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refreshToken, resource: running.resource }),
+      })
+
+      const firstResponse = await refresh(original.refresh_token)
+      expect(firstResponse.status).toBe(200)
+      const first = await firstResponse.json() as { refresh_token: string }
+      const secondResponse = await refresh(first.refresh_token)
+      expect(secondResponse.status).toBe(200)
+      const second = await secondResponse.json() as { refresh_token: string }
+
+      const tokenStorePath = join(dirname(running.clientStorePath), 'oauth-tokens.json')
+      const tokenStoreBackup = `${tokenStorePath}.test-backup`
+      const persisted = JSON.parse(readFileSync(tokenStorePath, 'utf8')) as {
+        refreshTokens: [string, { expiresAt: number }][]
+      }
+      const secondExpiry = persisted.refreshTokens.find(([token]) => token === second.refresh_token)?.[1].expiresAt
+      expect(secondExpiry).toBeDefined()
+
+      // Force the next atomic token-store write to fail without changing its prior contents.
+      renameSync(tokenStorePath, tokenStoreBackup)
+      mkdirSync(tokenStorePath)
+      restoreDateNow.mockReturnValue(secondExpiry! - 1)
+      const failedRotation = await refresh(second.refresh_token)
+      expect(failedRotation.status).toBe(503)
+      rmSync(tokenStorePath, { recursive: true, force: true })
+      renameSync(tokenStoreBackup, tokenStorePath)
+
+      // The failed rotation must not extend old fingerprints in memory.
+      restoreDateNow.mockReturnValue(secondExpiry! + 1)
+      const expiredReplay = await refresh(original.refresh_token)
+      expect(expiredReplay.status).toBe(400)
+      const afterReplay = JSON.parse(readFileSync(tokenStorePath, 'utf8')) as { revokedGrants: unknown[] }
+      expect(afterReplay.revokedGrants).toHaveLength(0)
+    } finally {
+      restoreDateNow.mockRestore()
       await running.close()
     }
   })
