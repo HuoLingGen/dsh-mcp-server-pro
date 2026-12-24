@@ -43,10 +43,14 @@ describe('MCP Events GPT inbox', () => {
     expect(internals.verifiedCallbacks.has('callback-0')).toBe(false)
     expect(internals.verifiedCallbacks.has('callback-512')).toBe(true)
 
+    // Touch callback-1 to make it most-recently-used, then insert a new key.
+    // The new insertion must evict callback-2, not the refreshed callback-1.
     internals.rememberVerifiedCallback('callback-1', 1_001)
+    internals.rememberVerifiedCallback('callback-513', 1_002)
     expect(internals.verifiedCallbacks.size).toBe(512)
     expect(internals.verifiedCallbacks.has('callback-1')).toBe(true)
     expect(internals.verifiedCallbacks.has('callback-2')).toBe(false)
+    expect(internals.verifiedCallbacks.has('callback-513')).toBe(true)
   })
 
   it('creates a deterministic subscription, verifies the signed callback, delivers an event, and persists the inbox', async () => {
