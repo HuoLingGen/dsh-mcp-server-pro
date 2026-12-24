@@ -283,3 +283,15 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - `tsc.cmd --noEmit` 通过；`tsc.cmd -p tsconfig.client.json` 通过；`node tools/check-docs.mjs` 通过（56 tools，version 0.63.4）；`git diff --check` 通过。
 - 当前三个重点测试文件定义 37 个用例：`gpt-steering` 6 个、`mcp-events` 18 个、`oauth` 13 个。用例数量不代表测试执行或通过。
 - Vitest 仍需在普通 Windows PowerShell 或 CI runner 执行；当前 DSH 沙箱已知 Vite/esbuild 子进程 `spawn EPERM`，本轮没有重复运行。
+
+### 9.12 Refresh Token 授权族撤销设计复核
+
+- 只读复核 `src/mcp/oauth.ts`：`PersistedOAuthTokens` 当前为 version 1，只持久化活动 access token 和 refresh token；刷新轮换在内存中删除旧 refresh token，再创建同一 `grantId` 的新 access/refresh token。持久化通过共享 `persistTail` 串行执行临时文件写入与 rename，但快照在排入队列前已经从当前 Map 生成。
+- 旧 refresh token 重放目前无法区分“已消费 token”与“从未存在的随机 token”：二者都会因 `refreshTokens.get()` 返回 `undefined` 而得到 `invalid_grant`。当前数据结构没有已消费 token 指纹、grant 关联或 revoked grant tombstone。
+- `isAccessTokenPrincipalActive()` 分别扫描活动 access token 与 refresh token；因此只要同一 grant 仍有任一有效 refresh token，Events owner 就继续有效。`EventsManager.pruneInactiveSubscriptions()` 会在后台 sweep 中检查 owner 并删除失效订阅、delivery 和不再被引用的消息，但这不是 token 撤销的同步事务；若授权族撤销只修改 OAuth Map，Events 清理会在下一轮 sweep 才发生。
+- 设计约束：已消费 refresh token 只保存指纹（不得保存 token 原文），并关联 `grantId`、client/resource 与过期时间；状态必须有界、可持久化、随 refresh token 生命周期清理。优先评估 HMAC 指纹，但本轮在 `src` 中没有发现可直接复用且具有稳定跨重启生命周期的独立 OAuth pepper；不得擅自把可轮换的 `auth.token` 当作 pepper。必须先确定 pepper 的生成、受保护持久化、轮换与备份语义，或证明高熵随机 refresh token 使用 SHA-256 指纹已满足威胁模型。检测到已消费 token 重放时，应先将 grant 标记为 revoked，再删除该 grant 的全部活动 access/refresh token，并持久化该状态；`isAccessTokenPrincipalActive()` 必须检查 revoked 状态，而不能只依赖 token Map 是否仍有条目。
+- 授权族撤销应成为 OAuth 的单一内部原语，供显式 revoke endpoint 与 reuse detection 共用。Events 端需提供按 owner 主动回收订阅的可等待接口，或明确接受并测试最多一个 sweep 周期的延迟；不能把“principal 返回 false”误称为订阅已同步清理。
+- 并发与失败语义必须先确定：同一 refresh token 的并发请求只能有一个成功轮换；另一请求若命中已消费指纹，应触发整个 grant family 撤销。若持久化失败，不能向客户端返回成功 token；同时不能把已撤销授权在内存中恢复成活动状态。快照生成、状态变更与持久化排队需要在同一串行临界区内完成，避免旧快照覆盖较新的 revoke/rotation 状态。
+- 兼容策略：继续读取现有 version 1 token store；新字段采用可选兼容读取或明确升级版本，并在加载时校验结构、容量和过期时间。历史上已轮换且没有指纹记录的旧 token 无法追溯性检测重放，不应伪造其历史状态；升级后发生的轮换才开始积累指纹。
+- 必须补充的测试矩阵：正常轮换保留 principal；旧 token 重放撤销新 access/refresh token；重放后 principal 立即失效；Events subscription/delivery/message audience 被清理；独立 grant 不受影响；重启后 revoked 状态和已消费指纹仍有效；并发双刷新最多一个成功且重放触发撤销；持久化失败不泄露成功响应、不复活 grant；过期/容量裁剪不会误删活动 grant 的必要指纹。
+- 当前结论：这是设计与测试要求，不是已实现能力。本轮没有修改 OAuth 生产代码、测试或 token store 格式；没有读取任何 token/secret 值，没有执行授权或 revoke 请求。
