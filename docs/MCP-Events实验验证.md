@@ -201,3 +201,11 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - 随后使用 Profile 中该插件的 `auth.token` 配置值作为 Bearer 凭据重试，`http://127.0.0.1:8790/mcp` 返回 HTTP 401；该配置值不是此端点接受的 Bearer 凭据，不能据此继续判断 MCP 初始化或 Events 能力。
 - 没有运行 `scripts/exercise.mjs`：该脚本会创建真实 DSH session 并触发真实模型调用，且当前尚无已确认可用的测试凭据；不应在凭据和运行版本未确认前启动有副作用的验收流程。
 - 因而当前仍缺少已认证 `initialize`、`tools/list`、`dsh_info` 的运行时证据。下一步需先由用户/DSH 管理界面确认可用于本地 smoke 的授权方式，或批准 `plugin_manager.list_plugins` 的单次只读调用。
+
+### 9.2 Vitest runner 配置加载器复验
+
+- 当前本机运行环境：Node.js `v24.22.1`、Vitest `3.2.7`、Vite `7.3.8`、esbuild `0.28.2`。
+- 为绕开默认 esbuild bundle 配置加载，额外尝试 `vitest run tests/gpt-steering.test.ts tests/mcp-events.test.ts tests/oauth.test.ts --configLoader runner --pool=threads --maxWorkers=1`。
+- 此次仍在加载 `vitest.config.ts` 阶段失败，堆栈明确落在 Vite `optimizeSafeRealPathSync` / `windowsSafeRealPathSync`，其 Windows 路径解析调用 `child_process.execFile` 时触发 `spawn EPERM`。三个测试文件仍未进入 collection，没有任何测试断言执行。
+- 这表明阻塞不只是默认 esbuild config bundle 或 worker pool：即使切换 runner config loader 和 threads pool，Vite 在 Windows 路径规范化阶段仍需要当前沙箱禁止的子进程能力。继续更换 Vitest pool 或重复配置加载参数不能解决这个底层限制。
+- 不修改 Vitest/Vite 项目配置来规避沙箱，也不把失败伪装成测试结果。后续应在不受该子进程限制的普通 Windows 终端或 CI runner 执行测试；当前 DSH 会话不再重复尝试同类命令。
