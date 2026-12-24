@@ -29,11 +29,15 @@ type PreStepDecision =
   | { readonly kind: 'enter'; readonly messages: readonly DshUserMessage[]; readonly [key: string]: unknown }
 
 interface DshAgentEventContext {
-  on(event: 'agent/inbox/inserted', handler: (payload: InboxInsertedPayload) => void): () => void
+  on(
+    event: 'agent/inbox/inserted',
+    handler: (payload: InboxInsertedPayload) => void,
+    options?: { readonly global?: boolean },
+  ): () => void
   on(
     event: 'agent/pre-step',
     handler: (payload: PreStepPayload, next: () => Promise<PreStepDecision>) => Promise<PreStepDecision>,
-    options?: { readonly prepend?: boolean },
+    options?: { readonly prepend?: boolean; readonly global?: boolean },
   ): () => void
 }
 
