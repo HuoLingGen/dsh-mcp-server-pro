@@ -297,10 +297,10 @@ export function apply(ctx: Context, config: unknown): void {
   // first request can subscribe; disposal is tied to the plugin's own fiber.
   const feeds = new EventFeeds({ ctx, driver, pushes, log, getConfig })
   ctx.effect(() => {
-    // Agent lifecycle events are scope-filtered to the Agent instance. Register
-    // at Cordis root so the bridge observes inbox/pre-step events from every
-    // DSH session rather than only events inside this plugin's child scope.
-    const stopGptSteering = installGptSteering(ctx.root, gptEvents, {
+    // Observe Agent lifecycle events across all DSH sessions without reaching
+    // outside this plugin's scope; installGptSteering opts into Cordis global
+    // event delivery while keeping listener cleanup tied to this fiber.
+    const stopGptSteering = installGptSteering(ctx, gptEvents, {
       onError: (message, error) => log.warn('[dsh-mcp-server-pro] %s: %s', message, error instanceof Error ? error.message : String(error)),
       onQueued: (messageId) => log.info('[dsh-mcp-server-pro] DSH message %s queued in the GPT inbox until a client subscribes', messageId),
     })

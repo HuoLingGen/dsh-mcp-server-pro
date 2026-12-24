@@ -1,3 +1,4 @@
+import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 
 import { installGptSteering } from '../src/mcp/gpt-steering.js'
@@ -35,6 +36,31 @@ function setup() {
 }
 
 describe('DSH to-gpt steering', () => {
+  it('receives Agent events from contexts outside the plugin filter', async () => {
+    const root = new Context()
+    const agentContext = root.extend({ [Context.filter]: () => false })
+    const publishMessage = vi.fn(async () => ({ id: 'gpt-msg-global', recipients: 1 }))
+    const fiber = await root.plugin({
+      name: 'gpt-steering-global-filter-test',
+      apply(ctx) {
+        installGptSteering(ctx, { publishMessage } as unknown as GptEvents)
+      },
+    })
+
+    try {
+      const emit = root.events.emit.bind(root.events) as (...args: unknown[]) => void
+      emit(agentContext, 'agent/inbox/inserted', {
+        agent: { session: { id: 'session-global' } },
+        message: makeMessage('ui-global', 'to-gpt cross-session delivery'),
+      })
+      await vi.waitFor(() => expect(publishMessage).toHaveBeenCalledWith(
+        'cross-session delivery', 'dsh-ui', 'session-global:ui-global',
+      ))
+    } finally {
+      await fiber.dispose()
+    }
+  })
+
   it('publishes from inbox/inserted immediately and ignores MCP-originated messages', async () => {
     const state = setup()
     try {
@@ -137,7 +163,8 @@ describe('DSH to-gpt steering', () => {
       expect(state.publishMessage).toHaveBeenCalledWith(
         'pause the task and inspect the result', 'dsh-ui', 'session-1:ui-1',
       )
-      expect(state.options.get('agent/pre-step')).toEqual({ prepend: true })
+      expect(state.options.get('agent/inbox/inserted')).toEqual({ global: true })
+      expect(state.options.get('agent/pre-step')).toEqual({ prepend: true, global: true })
     } finally {
       state.dispose()
     }

@@ -138,7 +138,7 @@ export function installGptSteering(
       // Keep the original message in the DSH inbox. The pre-step hook retries
       // publication and will never hand a failed to-gpt message to the model.
     })
-  })
+  }, { global: true })
 
   const stopPreStep = agentContext.on('agent/pre-step', async (payload, next) => {
     const routed = payload.messages
@@ -170,7 +170,7 @@ export function installGptSteering(
     const remaining = decision.messages.filter((message) => !routedKeys.has(sourceMessageId(payload.agent, message)))
     if (remaining.length === 0) return { kind: 'reject' }
     return remaining.length === decision.messages.length ? decision : { ...decision, messages: remaining }
-  }, { prepend: true })
+  }, { prepend: true, global: true })
 
   return () => {
     stopPreStep()
