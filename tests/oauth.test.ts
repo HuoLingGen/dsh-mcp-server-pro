@@ -327,6 +327,48 @@ describe('optional MCP OAuth 2.1 server', () => {
     }
   })
 
+  it('extends every consumed refresh fingerprint to the latest rolling grant expiry', async () => {
+    const running = await startOAuth()
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+      const verifier = randomBytes(32).toString('base64url')
+      const authorization = await authorize({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, verifier })
+      const issued = await exchange({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, code: authorization.code, verifier })
+      expect(issued.status).toBe(200)
+      const original = await issued.json() as { access_token: string; refresh_token: string }
+      const refresh = (refreshToken: string) => fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refreshToken, resource: running.resource }),
+      })
+
+      const firstResponse = await refresh(original.refresh_token)
+      expect(firstResponse.status).toBe(200)
+      const first = await firstResponse.json() as { refresh_token: string }
+      const secondResponse = await refresh(first.refresh_token)
+      expect(secondResponse.status).toBe(200)
+      const second = await secondResponse.json() as { access_token: string; refresh_token: string }
+
+      const persisted = JSON.parse(readFileSync(join(dirname(running.clientStorePath), 'oauth-tokens.json'), 'utf8')) as {
+        refreshTokens: [string, { expiresAt: number }][]
+        consumedRefreshTokens: [string, { grantId: string; expiresAt: number }][]
+      }
+      const currentExpiry = persisted.refreshTokens.find(([token]) => token === second.refresh_token)?.[1].expiresAt
+      const originalFingerprint = createHash('sha256').update(original.refresh_token).digest('hex')
+      const firstFingerprint = createHash('sha256').update(first.refresh_token).digest('hex')
+      expect(currentExpiry).toBeDefined()
+      expect(persisted.consumedRefreshTokens.find(([fingerprint]) => fingerprint === originalFingerprint)?.[1].expiresAt).toBe(currentExpiry)
+      expect(persisted.consumedRefreshTokens.find(([fingerprint]) => fingerprint === firstFingerprint)?.[1].expiresAt).toBe(currentExpiry)
+
+      const replay = await refresh(original.refresh_token)
+      expect(replay.status).toBe(400)
+      expect(running.oauth.validateAccessToken(second.access_token)).toBe(false)
+    } finally {
+      await running.close()
+    }
+  })
+
   it('serializes concurrent refresh attempts and revokes the family after a replay race', async () => {
     const running = await startOAuth()
     try {

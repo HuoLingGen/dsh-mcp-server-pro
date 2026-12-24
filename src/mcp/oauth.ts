@@ -1278,13 +1278,21 @@ export function createOAuthServer(input: {
           }
         }
       }
+      const refreshExpiresAt = now + REFRESH_TOKEN_TTL_MS
+      // Refresh-token expiry is rolling. Keep every consumed token in this
+      // grant family replay-detectable until the current replacement expires;
+      // otherwise an older fingerprint could age out while the grant remains
+      // alive through subsequent rotations.
+      for (const [consumedFingerprint, consumed] of consumedRefreshTokens) {
+        if (consumed.grantId === grantId && consumed.clientId === clientId && consumed.resource === resource) {
+          consumedRefreshTokens.set(consumedFingerprint, { ...consumed, expiresAt: refreshExpiresAt })
+        }
+      }
       consumedRefreshTokens.set(fingerprint, {
         clientId,
         grantId,
         resource,
-        // Match the replacement token's rolling expiry so replay remains
-        // detectable for the entire lifetime of the current grant family.
-        expiresAt: now + REFRESH_TOKEN_TTL_MS,
+        expiresAt: refreshExpiresAt,
         ...(legacyClientId ? { legacyClientId: true } : {}),
       })
       accessTokens.set(accessToken, {
@@ -1297,7 +1305,7 @@ export function createOAuthServer(input: {
         clientId,
         grantId,
         resource,
-        expiresAt: now + REFRESH_TOKEN_TTL_MS,
+        expiresAt: refreshExpiresAt,
       })
       cleanup(now)
       try {
