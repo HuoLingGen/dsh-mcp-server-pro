@@ -395,6 +395,43 @@ describe('optional MCP OAuth 2.1 server', () => {
     }
   })
 
+  it('advertises and applies RFC 7009 grant-family revocation', async () => {
+    let revokedOwner: string | undefined
+    const running = await startOAuth(undefined, undefined, undefined, (owner) => { revokedOwner = owner })
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+      const verifier = randomBytes(32).toString('base64url')
+      const authorization = await authorize({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, verifier })
+      const issued = await exchange({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, code: authorization.code, verifier })
+      expect(issued.status).toBe(200)
+      const original = await issued.json() as { access_token: string; refresh_token: string }
+      const principal = running.oauth.getAccessTokenPrincipal(original.access_token)!
+      const rotatedResponse = await fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: original.refresh_token, resource: running.resource }),
+      })
+      expect(rotatedResponse.status).toBe(200)
+      const rotated = await rotatedResponse.json() as { access_token: string; refresh_token: string }
+
+      const revoke = (token: string, presentedClientId = clientId) => fetch(`${running.issuer}/oauth/revoke`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token, client_id: presentedClientId, token_type_hint: 'refresh_token' }),
+      })
+      expect((await revoke(rotated.refresh_token)).status).toBe(200)
+      expect(running.oauth.validateAccessToken(original.access_token)).toBe(false)
+      expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(false)
+      expect(running.oauth.isAccessTokenPrincipalActive(principal)).toBe(false)
+      expect(revokedOwner).toBe(principal)
+      expect((await revoke('unknown-random-token')).status).toBe(200)
+      expect((await revoke(rotated.access_token, 'unknown-client')).status).toBe(401)
+    } finally {
+      await running.close()
+    }
+  })
+
   it('migrates legacy v1 client-wide tokens before granting per-authorization identity', async () => {
     const first = await startOAuth()
     const redirectUri = 'http://127.0.0.1:43210/callback'
@@ -445,6 +482,36 @@ describe('optional MCP OAuth 2.1 server', () => {
     }
   })
 
+  it('fails closed on startup when a revocation barrier survived a crash', async () => {
+    const first = await startOAuth()
+    const redirectUri = 'http://127.0.0.1:43210/callback'
+    const clientId = await registerClient(first.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+    const verifier = randomBytes(32).toString('base64url')
+    const authorization = await authorize({ issuer: first.issuer, resource: first.resource, clientId, redirectUri, verifier })
+    const issued = await exchange({ issuer: first.issuer, resource: first.resource, clientId, redirectUri, code: authorization.code, verifier })
+    expect(issued.status).toBe(200)
+    const token = await issued.json() as { access_token: string }
+    const registry = first.clientStorePath
+    const stableIssuer = first.issuer
+    await first.close()
+
+    const barrierPath = `${join(dirname(registry), 'oauth-tokens.json')}.revocation-barrier`
+    writeFileSync(barrierPath, '{"version":1,"action":"clear-oauth-token-store-on-restart"}\n')
+    const restarted = await startOAuth(registry, undefined, stableIssuer)
+    try {
+      await restarted.oauth.prepare()
+      expect(restarted.oauth.validateAccessToken(token.access_token)).toBe(false)
+      const persisted = JSON.parse(readFileSync(join(dirname(registry), 'oauth-tokens.json'), 'utf8')) as {
+        accessTokens: unknown[]; refreshTokens: unknown[]
+      }
+      expect(persisted.accessTokens).toHaveLength(0)
+      expect(persisted.refreshTokens).toHaveLength(0)
+      expect(() => readFileSync(barrierPath)).toThrow()
+    } finally {
+      await restarted.close()
+    }
+  })
+
   it('publishes MCP resource and authorization-server metadata', async () => {
     const running = await startOAuth()
     try {
@@ -464,6 +531,8 @@ describe('optional MCP OAuth 2.1 server', () => {
         authorization_endpoint: `${running.issuer}/oauth/authorize`,
         token_endpoint: `${running.issuer}/oauth/token`,
         registration_endpoint: `${running.issuer}/oauth/register`,
+        revocation_endpoint: `${running.issuer}/oauth/revoke`,
+        revocation_endpoint_auth_methods_supported: ['none'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],

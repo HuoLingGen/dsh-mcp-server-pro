@@ -561,6 +561,7 @@ export function createOAuthServer(input: {
   const clients = new Map<string, OAuthClient>()
   const clientStoreFile = input.clientStorePath ?? join(resolveDshHome(), 'dsh-mcp-server-pro', 'oauth-clients.json')
   const tokenStoreFile = input.tokenStorePath ?? join(resolveDshHome(), 'dsh-mcp-server-pro', 'oauth-tokens.json')
+  const revocationBarrierFile = `${tokenStoreFile}.revocation-barrier`
   const pending = new Map<string, PendingAuthorization>()
   const codes = new Map<string, AuthorizationCode>()
   const accessTokens = new Map<string, AccessToken>()
@@ -651,6 +652,23 @@ export function createOAuthServer(input: {
     if (tokensReady !== undefined) return tokensReady
     tokensReady = (async () => {
       try {
+        try {
+          const barrier = await lstat(revocationBarrierFile)
+          if (!barrier.isFile() || barrier.isSymbolicLink()) throw new Error('OAuth revocation barrier is not a regular file')
+          // A crash may have happened after the barrier was written but before
+          // the token snapshot was committed. Fail closed by clearing all OAuth
+          // tokens before accepting any request; a global reauthorization is
+          // safer than accidentally reviving a revoked grant.
+          accessTokens.clear()
+          refreshTokens.clear()
+          consumedRefreshTokens.clear()
+          revokedGrants.clear()
+          await persistTokens()
+          await unlink(revocationBarrierFile)
+          return
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        }
         const metadata = await lstat(tokenStoreFile)
         if (!metadata.isFile() || metadata.isSymbolicLink()) throw new Error('OAuth token registry is not a regular file')
         const parsed: unknown = JSON.parse(await readFile(tokenStoreFile, 'utf8'))
@@ -766,11 +784,38 @@ export function createOAuthServer(input: {
     return next
   }
 
+  const writeRevocationBarrier = async (): Promise<void> => {
+    const directory = dirname(revocationBarrierFile)
+    await mkdir(directory, { recursive: true, mode: 0o700 })
+    try {
+      const existing = await lstat(revocationBarrierFile)
+      if (!existing.isFile() || existing.isSymbolicLink()) throw new Error('OAuth revocation barrier is not a regular file')
+      return
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    const temporary = `${revocationBarrierFile}.${randomId(8)}.tmp`
+    await writeFile(temporary, '{"version":1,"action":"clear-oauth-token-store-on-restart"}\n', { flag: 'wx', mode: 0o600 })
+    try {
+      await rename(temporary, revocationBarrierFile)
+    } catch (error) {
+      await unlink(temporary).catch(() => undefined)
+      throw error
+    }
+  }
+
+  const clearRevocationBarrier = async (): Promise<void> => {
+    try { await unlink(revocationBarrierFile) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+
   const revokeGrantId = async (grantId: string, details: { clientId: string; resource: string; expiresAt: number; legacyClientId?: boolean }): Promise<boolean> => {
     const now = Date.now()
     if (revokedGrants.has(grantId)) {
       try {
         await persistTokens()
+        await clearRevocationBarrier()
         await input.onGrantRevoked?.(oauthGrantPrincipal(grantId))
         if (details.legacyClientId) await input.onGrantRevoked?.(oauthLegacyPrincipal(details.clientId))
         return true
@@ -780,6 +825,10 @@ export function createOAuthServer(input: {
       }
     }
     cleanup(now)
+    try { await writeRevocationBarrier() } catch (error) {
+      input.onPersistenceError?.(error)
+      return false
+    }
     while (revokedGrants.size >= MAX_REVOKED_GRANTS) {
       // Revoked grants have already had every access/refresh token removed and
       // persisted. Their tombstones can be compacted without reviving a token.
@@ -803,6 +852,7 @@ export function createOAuthServer(input: {
     }
     try {
       await persistTokens()
+      await clearRevocationBarrier()
     } catch (error) {
       // Keep the process fail-closed even if durable storage is temporarily unavailable.
       input.onPersistenceError?.(error)
@@ -819,6 +869,37 @@ export function createOAuthServer(input: {
       }
     }
     return true
+  }
+
+  const revokeLegacyClient = async (clientId: string, resource: string): Promise<boolean> => {
+    const hasLegacyTokens = [...accessTokens.values()].some((entry) => entry.grantId === undefined
+      && entry.clientId === clientId && entry.resource === resource)
+      || [...refreshTokens.values()].some((entry) => entry.grantId === undefined
+        && entry.clientId === clientId && entry.resource === resource)
+    if (!hasLegacyTokens) return true
+    try { await writeRevocationBarrier() } catch (error) {
+      input.onPersistenceError?.(error)
+      return false
+    }
+    for (const [token, entry] of accessTokens) {
+      if (entry.grantId === undefined && entry.clientId === clientId && entry.resource === resource) {
+        accessTokens.delete(token)
+      }
+    }
+    for (const [token, entry] of refreshTokens) {
+      if (entry.grantId === undefined && entry.clientId === clientId && entry.resource === resource) {
+        refreshTokens.delete(token)
+      }
+    }
+    try {
+      await persistTokens()
+      await clearRevocationBarrier()
+      await input.onGrantRevoked?.(oauthLegacyPrincipal(clientId))
+      return true
+    } catch (error) {
+      input.onPersistenceError?.(error)
+      return false
+    }
   }
 
   const identity = (): { enabled: boolean; issuer: string; resource: string } => {
@@ -855,6 +936,7 @@ export function createOAuthServer(input: {
     '/oauth/register',
     '/oauth/authorize',
     '/oauth/token',
+    '/oauth/revoke',
   ] as const
 
   const paths = (): string[] => {
@@ -882,9 +964,11 @@ export function createOAuthServer(input: {
     authorization_endpoint: `${issuer}/oauth/authorize`,
     token_endpoint: `${issuer}/oauth/token`,
     registration_endpoint: `${issuer}/oauth/register`,
+    revocation_endpoint: `${issuer}/oauth/revoke`,
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     token_endpoint_auth_methods_supported: ['none'],
+    revocation_endpoint_auth_methods_supported: ['none'],
     code_challenge_methods_supported: ['S256'],
     authorization_response_iss_parameter_supported: true,
     client_id_metadata_document_supported: true,
@@ -1265,6 +1349,44 @@ export function createOAuthServer(input: {
     json(response, 200, tokenResponse)
     })
   }
+
+  const handleRevoke = async (request: IncomingMessage, response: ServerResponse, resource: string): Promise<void> => {
+    await ensureTokensReady()
+    if (request.method !== 'POST') return noMethod(response, 'POST')
+    const body = await readBody(request)
+    if (body === undefined) return json(response, 413, { error: 'invalid_request' })
+    const form = new URLSearchParams(body)
+    const token = form.get('token') ?? ''
+    const clientId = form.get('client_id') ?? ''
+    if (token === '' || token.length > 8_192) return json(response, 400, { error: 'invalid_request' })
+    const client = await resolveClient(clientId)
+    if (client === undefined) return json(response, 401, { error: 'invalid_client' })
+
+    return withTokenMutation(async () => {
+      const access = accessTokens.get(token)
+      const refresh = refreshTokens.get(token)
+      let revoked = true
+      if (access !== undefined && access.clientId === clientId && access.resource === resource) {
+        revoked = access.grantId === undefined
+          ? await revokeLegacyClient(clientId, resource)
+          : await revokeGrantId(access.grantId, { clientId, resource, expiresAt: access.expiresAt })
+      } else if (refresh !== undefined && refresh.clientId === clientId && refresh.resource === resource) {
+        revoked = refresh.grantId === undefined
+          ? await revokeLegacyClient(clientId, resource)
+          : await revokeGrantId(refresh.grantId, { clientId, resource, expiresAt: refresh.expiresAt })
+      } else {
+        const consumed = consumedRefreshTokens.get(refreshTokenFingerprint(token))
+        if (consumed !== undefined && consumed.clientId === clientId && consumed.resource === resource) {
+          revoked = await revokeGrantId(consumed.grantId, consumed)
+        }
+      }
+      if (!revoked) return json(response, 503, { error: 'temporarily_unavailable' })
+      // RFC 7009 intentionally does not disclose whether an otherwise
+      // well-formed token existed or belonged to this client.
+      json(response, 200, {})
+    })
+  }
+
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     // Load persisted bearer state before the MCP request guard validates a token.
     await clientsReady
@@ -1305,6 +1427,10 @@ export function createOAuthServer(input: {
     }
     if (pathname === '/oauth/token') {
       await handleToken(request, response, current.resource)
+      return true
+    }
+    if (pathname === '/oauth/revoke') {
+      await handleRevoke(request, response, current.resource)
       return true
     }
     json(response, 404, { error: 'not_found' })
