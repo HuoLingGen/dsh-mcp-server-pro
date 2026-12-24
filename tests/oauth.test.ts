@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import type { AddressInfo } from 'node:net'
@@ -502,6 +502,50 @@ describe('optional MCP OAuth 2.1 server', () => {
       await restarted.oauth.prepare()
       expect(restarted.oauth.validateAccessToken(token.access_token)).toBe(false)
       const persisted = JSON.parse(readFileSync(join(dirname(registry), 'oauth-tokens.json'), 'utf8')) as {
+        accessTokens: unknown[]; refreshTokens: unknown[]
+      }
+      expect(persisted.accessTokens).toHaveLength(0)
+      expect(persisted.refreshTokens).toHaveLength(0)
+      expect(() => readFileSync(barrierPath)).toThrow()
+    } finally {
+      await restarted.close()
+    }
+  })
+
+  it('keeps a durable revocation barrier when token-store persistence fails', async () => {
+    const first = await startOAuth()
+    const redirectUri = 'http://127.0.0.1:43210/callback'
+    const clientId = await registerClient(first.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+    const verifier = randomBytes(32).toString('base64url')
+    const authorization = await authorize({ issuer: first.issuer, resource: first.resource, clientId, redirectUri, verifier })
+    const issued = await exchange({ issuer: first.issuer, resource: first.resource, clientId, redirectUri, code: authorization.code, verifier })
+    expect(issued.status).toBe(200)
+    const original = await issued.json() as { access_token: string; refresh_token: string }
+    const registry = first.clientStorePath
+    const stableIssuer = first.issuer
+    const tokenStorePath = join(dirname(registry), 'oauth-tokens.json')
+    const previousStore = readFileSync(tokenStorePath)
+
+    rmSync(tokenStorePath)
+    mkdirSync(tokenStorePath)
+    const revoke = await fetch(`${first.issuer}/oauth/revoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: original.refresh_token, client_id: clientId }),
+    })
+    expect(revoke.status).toBe(503)
+    const barrierPath = `${tokenStorePath}.revocation-barrier`
+    expect(readFileSync(barrierPath, 'utf8')).toContain('clear-oauth-token-store-on-restart')
+    expect(first.oauth.validateAccessToken(original.access_token)).toBe(false)
+    await first.close()
+
+    rmSync(tokenStorePath, { recursive: true })
+    writeFileSync(tokenStorePath, previousStore)
+    const restarted = await startOAuth(registry, undefined, stableIssuer)
+    try {
+      await restarted.oauth.prepare()
+      expect(restarted.oauth.validateAccessToken(original.access_token)).toBe(false)
+      const persisted = JSON.parse(readFileSync(tokenStorePath, 'utf8')) as {
         accessTokens: unknown[]; refreshTokens: unknown[]
       }
       expect(persisted.accessTokens).toHaveLength(0)

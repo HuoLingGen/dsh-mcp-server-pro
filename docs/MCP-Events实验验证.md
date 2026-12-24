@@ -281,7 +281,7 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 
 - 生产实现提交：`8f64d6e`（`清理已失效订阅的孤儿消息`）；回归测试提交：`1b08d6f`（`补充Events取消订阅消息清理测试`）。测试与实现分开提交，便于审查。
 - `tsc.cmd --noEmit` 通过；`tsc.cmd -p tsconfig.client.json` 通过；`node tools/check-docs.mjs` 通过（56 tools，version 0.63.4）；`git diff --check` 通过。
-- 当前三个重点测试文件定义 44 个用例：`gpt-steering` 6 个、`mcp-events` 19 个、`oauth` 19 个。用例数量不代表测试执行或通过。
+- 当前三个重点测试文件定义 45 个用例：`gpt-steering` 6 个、`mcp-events` 19 个、`oauth` 20 个。用例数量不代表测试执行或通过。
 - Vitest 仍需在普通 Windows PowerShell 或 CI runner 执行；当前 DSH 沙箱已知 Vite/esbuild 子进程 `spawn EPERM`，本轮没有重复运行。
 
 ### 9.12 Refresh Token 授权族撤销设计复核
@@ -308,7 +308,7 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - `src/mcp/events.ts` 新增 `revokeOwner()`：在 Events 持久化 mutation 队列中同步删除该 owner 的全部订阅、delivery，并从消息 audience 中移除对应订阅 ID，再执行孤儿消息清理。`src/index.ts` 将 OAuth grant 撤销回调接入该方法。
 - 已新增 RFC 7009 `POST /oauth/revoke`，并在 authorization-server metadata 中公布 `revocation_endpoint` 与 `revocation_endpoint_auth_methods_supported: ["none"]`。公开客户端使用 `client_id`；对未知 token 或不属于该客户端的 token 不泄露存在性，返回 200。有效 access/refresh token 和仍在保留期内的已消费 refresh token 都能触发授权族撤销。
 - 为处理“撤销 tombstone 写入失败后进程崩溃”的边界，增加同目录原子写入的 `oauth-tokens.json.revocation-barrier`。撤销前先写 barrier，再持久化 token store；成功后移除 barrier。若进程在中间崩溃，启动时发现 barrier 会清空全部 OAuth token 状态、写入空 version 2 store 后才继续启动。这是 fail-closed 的全局重新授权恢复策略，而不是只影响单个 grant。
-- 回归测试新增：旧 refresh token 重放后同一 grant 的 access/refresh token 和 principal 失效；token store version 2 保存指纹而非旧 token 原文；并发双刷新最多一个成功，另一个重放导致授权族撤销；重启后恢复指纹并继续检测重放；Events owner 撤销后订阅、delivery 和消息正文同步清空。
-- 当前重点测试定义 44 个：`gpt-steering` 6、`mcp-events` 19、`oauth` 19。`node node_modules/typescript/bin/tsc --noEmit`、`node node_modules/typescript/bin/tsc -p tsconfig.client.json`、`git diff --check` 均通过。Vitest 未执行：已知 DSH 沙箱中 Vite/esbuild 子进程 `spawn EPERM`，本轮没有重复撞击该环境边界。
+- 回归测试新增：旧 refresh token 重放后同一 grant 的 access/refresh token 和 principal 失效；token store version 2 保存指纹而非旧 token 原文；并发双刷新最多一个成功，另一个重放导致授权族撤销；重启后恢复指纹并继续检测重放；Events owner 撤销后订阅、delivery 和消息正文同步清空；RFC 7009 endpoint 对有效、未知及错误 client token 的行为；version 1 legacy grant 迁移；barrier 遗留和 token-store 持久化失败后的启动清空恢复。
+- 当前重点测试定义 45 个：`gpt-steering` 6、`mcp-events` 19、`oauth` 20。`node node_modules/typescript/bin/tsc --noEmit`、`node node_modules/typescript/bin/tsc -p tsconfig.client.json`、`git diff --check` 均通过。Vitest 未执行：已知 DSH 沙箱中 Vite/esbuild 子进程 `spawn EPERM`，本轮没有重复撞击该环境边界。
 - `/oauth/revoke` 已实现，但仍需运行时测试和实际 MCP 客户端互操作验证。barrier 可在成功写入 barrier 后覆盖后续 token-store 持久化失败/崩溃；若连 barrier 文件本身都无法写入，撤销请求会失败并保持 token 原状，不能宣称磁盘完全不可写时仍能跨崩溃保证撤销。barrier 恢复会全局清空 OAuth token store，可能要求所有 OAuth 客户端重新授权。
 - 本轮没有执行真实 OAuth 授权、真实 webhook、插件重载、远端部署或发布；没有读取任何凭据。当前代码改动尚待运行时测试验证。
