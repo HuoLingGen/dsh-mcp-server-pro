@@ -407,6 +407,13 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(issued.status).toBe(200)
       const original = await issued.json() as { access_token: string; refresh_token: string }
       const principal = running.oauth.getAccessTokenPrincipal(original.access_token)!
+      const secondVerifier = randomBytes(32).toString('base64url')
+      const secondAuthorization = await authorize({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, verifier: secondVerifier })
+      const secondIssued = await exchange({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, code: secondAuthorization.code, verifier: secondVerifier })
+      expect(secondIssued.status).toBe(200)
+      const second = await secondIssued.json() as { access_token: string; refresh_token: string }
+      const secondPrincipal = running.oauth.getAccessTokenPrincipal(second.access_token)!
+      expect(secondPrincipal).not.toBe(principal)
       const rotatedResponse = await fetch(`${running.issuer}/oauth/token`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -425,6 +432,14 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(false)
       expect(running.oauth.isAccessTokenPrincipalActive(principal)).toBe(false)
       expect(revokedOwner).toBe(principal)
+      expect(running.oauth.validateAccessToken(second.access_token)).toBe(true)
+      expect(running.oauth.isAccessTokenPrincipalActive(secondPrincipal)).toBe(true)
+      const secondRefresh = await fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: second.refresh_token, resource: running.resource }),
+      })
+      expect(secondRefresh.status).toBe(200)
       expect((await revoke('unknown-random-token')).status).toBe(200)
       expect((await revoke(rotated.access_token, 'unknown-client')).status).toBe(401)
     } finally {
