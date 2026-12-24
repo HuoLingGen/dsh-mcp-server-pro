@@ -534,6 +534,12 @@ describe('MCP Events GPT inbox', () => {
       .toEqual(['belongs to the first ChatGPT subscription'])
     expect((await events.readInbox(owner, second.id, routed.id)).messages.map((message) => message.text))
       .toEqual(['this goes to the most recently activated ChatGPT chat'])
+
+    // publishMessage starts delivery in the background. Let the final persistence
+    // mutation settle before afterEach removes this test's temporary store.
+    const internals = events as unknown as { flushing: boolean; writeTail: Promise<void> }
+    await vi.waitFor(() => expect(internals.flushing).toBe(false))
+    await internals.writeTail
   })
 
   it('returns only the message named by the resource URI and never exposes prior inbox history', async () => {
