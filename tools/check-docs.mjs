@@ -715,13 +715,22 @@ if (changelogZh === '') {
 // version that has no changelog entry is either a typo or a behaviour described
 // against a release that never happened; both are worth failing on.
 const released = new Set([...headings, pkg.version])
+// Condensed legacy history remains a valid provenance range for older references.
+// Keep individual headings for current releases, but do not require one heading per
+// inherited release when the changelog explicitly declares its covered version span.
+const legacyRanges = [...changelog.matchAll(/^## Legacy history \((\d+\.\d+\.\d+)-(\d+\.\d+\.\d+)\)$/gm)]
+  .map((match) => ({ from: match[1], to: match[2] }))
+const isReleased = (version) => released.has(version) || legacyRanges.some(({ from, to }) =>
+  version.localeCompare(from, undefined, { numeric: true }) >= 0 &&
+  version.localeCompare(to, undefined, { numeric: true }) <= 0,
+)
 const verification = read('docs/LIVE-VERIFICATION.md')
 if (verification !== '') {
   const cited = new Set(
     [...verification.matchAll(/(?<![\w.-])(\d+\.\d+\.\d+)(?![\w.-])/g)].map((match) => match[1]),
   )
   for (const version of cited) {
-    if (!released.has(version)) problems.push(`docs/LIVE-VERIFICATION.md cites ${version}, which has no changelog entry`)
+    if (!isReleased(version)) problems.push(`docs/LIVE-VERIFICATION.md cites ${version}, which has no changelog entry or legacy range`)
   }
   notes.push(`LIVE-VERIFICATION cites ${cited.size} version(s)`)
 }
@@ -733,7 +742,7 @@ if (countClaim !== null) {
   if (Number(countClaim[1]) !== registered.length) {
     problems.push(`docs/CAPABILITY-GAPS.md says ${countClaim[1]} tools, the code registers ${registered.length}`)
   }
-  if (!released.has(countClaim[2])) problems.push(`docs/CAPABILITY-GAPS.md says "as of plugin ${countClaim[2]}", which has no changelog entry`)
+  if (!isReleased(countClaim[2])) problems.push(`docs/CAPABILITY-GAPS.md says "as of plugin ${countClaim[2]}", which has no changelog entry or legacy range`)
 }
 
 // --- doc links resolve ----------------------------------------------------

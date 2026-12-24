@@ -31,6 +31,41 @@ reimplemented.
 
 It also includes an optional OAuth 2.1 authorization server built on the OAuth 2.0 framework: resource metadata (RFC 9728), authorization-server discovery (RFC 8414), dynamic client registration, and authorization-code flow with PKCE S256.
 
+## Core capabilities and design
+
+This project is more than a remote MCP entry point for DSH. It also enables a **separation of decision-making and execution**: an external AI assistant (such as ChatGPT, Codex, or Claude) understands the goal, analyzes the problem, plans the steps, and selects tools; the local DSH instance executes those explicit calls within its own runtime, tool registry, permission policy, and sandbox, then returns the results to the external assistant.
+
+### Separate AI reasoning from local execution
+
+Traditional remote-agent workflows may trigger another model turn inside the local agent. This project also exposes DSH's direct tool-execution path: the caller first uses `dsh_tool_list` to inspect the tools and argument schemas actually available to the current Agent, then chooses what to do and invokes `dsh_tool_call` with an explicit tool name and arguments. This lets an external AI act as the primary decision-maker while DSH serves as the local execution layer. A direct tool call does not start an additional DSH model turn or consume model tokens for that turn, although file, shell, and other tool operations still use local system resources.
+
+`session_prompt` remains available for workflows that intentionally want DSH's own model to plan and act from natural-language instructions. Deployments can disable `session_prompt` independently while keeping selected workspace, session, file, shell, and direct Agent-tool capabilities available. This switch is separate from the tool allow/deny lists, so bulk tool changes cannot accidentally re-enable it.
+
+For Web ChatGPT and other MCP clients, the following is an **optional operating convention**. It is documentation guidance only; it does not modify or override DSH's built-in MCP instructions. Other clients can orchestrate the tools in their own way:
+
+```text
+DSH is the local execution layer; ChatGPT handles decisions and planning. Start by querying dsh_tool_list and skill_list.
+Plan multi-step work yourself and execute selected tools directly with dsh_tool_call.
+Do not call session_prompt unless DSH's own model is explicitly needed.
+Inspect each execution result; one tool failure does not mean the direct channel is unavailable.
+```
+
+### Agent tool and permission management
+
+The settings panel can display built-in and plugin tools registered by currently active Agents. Each tool can be left at its default, allowed, or denied, with bulk controls for managing groups of tools. The catalog reflects the actual registration scope of the Agent; plugin tools can be included through a separate option. `session_prompt` has its own independent switch.
+
+Skills use a separate policy. The panel exposes the host Skill catalog and supports a default allow/deny policy and a visual deny list. Tool permissions and Skill permissions are managed independently, making it possible to limit an external caller to the capabilities required for its task.
+
+### Remote execution trace and session observability
+
+When an external MCP client directly invokes an Agent tool, the call can be recorded in the corresponding DSH session. The trace includes the tool name, arguments, and success result or failure details, allowing the actual remote execution to be inspected in the DSH session UI. Consecutive calls can be grouped into the same session turn and step. Trace recording and external-message writing can be switched independently.
+
+### Agent control for automation and long-running work
+
+Alongside workspace, session, file, and shell operations, the MCP interface can expose Agent tool discovery and execution, Skill lookup, session goals and commands, subagent-session identification, session event feeds, task status, and usage reporting when the corresponding host services are available. The advertised tool surface is determined by the services and permission policies loaded in the DSH profile. Unavailable capabilities report why they cannot be served instead of assuming every deployment has the same configuration.
+
+The overall principle is simple: **the external AI thinks and orchestrates; DSH executes locally within its permission and sandbox boundaries, with execution that can be observed, managed, and authorized by deployment policy.**
+
 ## How it works
 
 ```mermaid
@@ -1467,6 +1502,10 @@ dsh plugin --profile <name> add @huolinggen/dsh-mcp-server-pro
 dsh --profile <name> --dump-config | grep -A 30 '# == dsh-mcp-server-pro'
 ~~~
 
+## Author
+
+火灵根李长老
+
 ## Contributing
 
 Contributions require agreement to the [Contributor License Agreement](CONTRIBUTOR_LICENSE_AGREEMENT.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution process and local checks.
@@ -1477,4 +1516,4 @@ MIT
 
 ## Origin
 
-This project was originally based on [xiseliuli/dsh-as-mcp](https://github.com/xiseliuli/dsh-as-mcp). It has since undergone extensive changes, with a different development direction and priorities, and is maintained as an independent plugin under a separate repository.
+This project is based on [xiseliuli/dsh-as-mcp](https://github.com/xiseliuli/dsh-as-mcp).
