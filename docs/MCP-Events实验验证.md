@@ -273,6 +273,13 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 ### 9.10 取消订阅后的消息数据保留
 
 - `events/unsubscribe` 和 `pruneInactiveSubscriptions()` 会删除订阅及其待投递队列，并调用 `pruneMessages()`；`readInbox()` 因订阅不存在而立即返回空结果，因此取消订阅后旧消息不再通过该订阅 URI 可读。
-- 但 `pruneMessages()` 仅在消息总数超过 `MAX_MESSAGES` 时执行容量裁剪；在未超过上限时，即使消息 audience 只包含已删除的 subscription ID，消息正文仍留在 Events 持久化 store 中。当前代码没有看到按取消订阅、grant 失效或固定 TTL 立即清理这类孤儿消息的逻辑。
-- `mcp-events.test.ts` 的 unsubscribe 用例验证了旧订阅不可再读、其他 owner 不受影响，但没有断言持久化 store 中旧消息正文被删除。因此现有证据支持“访问被切断”，不支持“数据已立即擦除”。
-- 这属于数据最小化与保留策略边界，不是跨 owner 读取漏洞。建议后续明确产品保留政策：在订阅移除时清除仅属于该订阅的消息 audience；对 audience 为空的未分配消息另设短 TTL；同时保留仍被其他有效订阅引用的消息。实现前需补充持久化层测试，确认共享 audience、待投递消息和未分配消息不会被误删。本轮只记录证据，不改生产清理逻辑。
+- 已在 `8f64d6e` 修复：`pruneMessages()` 先删除 audience 中不再被任何保留订阅引用、且没有待投递记录的消息正文，再执行原有 `MAX_MESSAGES` 容量裁剪。一个消息只要仍被任一保留订阅引用就继续保留；audience 为空的未分配消息继续保留，并仍受 `MAX_UNASSIGNED_MESSAGES` 上限约束。
+- 在 `1b08d6f` 新增持久化回归测试：先订阅并发布消息，确认可读取；取消订阅后检查 store，要求订阅、待投递记录和孤儿消息正文均被清除。该测试尚未由 Vitest 实际执行，不能记为断言通过。
+- 该修复只处理“取消订阅/主体失效后不再被任何有效订阅引用”的消息；没有引入 audience 为空消息的 TTL，也没有改变仍由有效订阅持有的消息保留策略。若要设置未分配消息的时间保留期限，仍需单独确定产品策略。
+
+### 9.11 孤儿消息清理修复后的静态验证
+
+- 生产实现提交：`8f64d6e`（`清理已失效订阅的孤儿消息`）；回归测试提交：`1b08d6f`（`补充Events取消订阅消息清理测试`）。测试与实现分开提交，便于审查。
+- `tsc.cmd --noEmit` 通过；`tsc.cmd -p tsconfig.client.json` 通过；`node tools/check-docs.mjs` 通过（56 tools，version 0.63.4）；`git diff --check` 通过。
+- 当前三个重点测试文件定义 37 个用例：`gpt-steering` 6 个、`mcp-events` 18 个、`oauth` 13 个。用例数量不代表测试执行或通过。
+- Vitest 仍需在普通 Windows PowerShell 或 CI runner 执行；当前 DSH 沙箱已知 Vite/esbuild 子进程 `spawn EPERM`，本轮没有重复运行。
