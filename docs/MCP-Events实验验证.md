@@ -269,3 +269,10 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - 但 `src/mcp/oauth.ts` 在轮换时只从 `refreshTokens` Map 删除旧 token，没有保留已消费 token 与 grant 的关联。旧 token 再次出现时与随机无效 token 一样被拒绝，不会撤销同一 grant 当前的新 refresh token，也不会让该 grant 的 Events principal 立即失效。
 - 这属于 refresh-token rotation 的重放/失窃响应能力缺口，而不是旧 token 可以重复兑换的证据。若要实现 reuse detection，应保存有界、可持久化的已消费 token 指纹及其 grant 关联；检测到已消费 token 重放时撤销该 grant 的全部活动 token，并让 `isAccessTokenPrincipalActive()` 立即返回 false，同时回收对应 Events 订阅。
 - 当前测试只断言重放请求返回 `invalid_grant`，没有断言 grant family 被撤销。后续若实现该策略，应补充“旧 refresh token 重放会使新 refresh token 失效、principal 失效、Events 订阅清理”的端到端单元测试。本轮只记录风险和测试缺口，不改生产 token 存储结构。
+
+### 9.10 取消订阅后的消息数据保留
+
+- `events/unsubscribe` 和 `pruneInactiveSubscriptions()` 会删除订阅及其待投递队列，并调用 `pruneMessages()`；`readInbox()` 因订阅不存在而立即返回空结果，因此取消订阅后旧消息不再通过该订阅 URI 可读。
+- 但 `pruneMessages()` 仅在消息总数超过 `MAX_MESSAGES` 时执行容量裁剪；在未超过上限时，即使消息 audience 只包含已删除的 subscription ID，消息正文仍留在 Events 持久化 store 中。当前代码没有看到按取消订阅、grant 失效或固定 TTL 立即清理这类孤儿消息的逻辑。
+- `mcp-events.test.ts` 的 unsubscribe 用例验证了旧订阅不可再读、其他 owner 不受影响，但没有断言持久化 store 中旧消息正文被删除。因此现有证据支持“访问被切断”，不支持“数据已立即擦除”。
+- 这属于数据最小化与保留策略边界，不是跨 owner 读取漏洞。建议后续明确产品保留政策：在订阅移除时清除仅属于该订阅的消息 audience；对 audience 为空的未分配消息另设短 TTL；同时保留仍被其他有效订阅引用的消息。实现前需补充持久化层测试，确认共享 audience、待投递消息和未分配消息不会被误删。本轮只记录证据，不改生产清理逻辑。
