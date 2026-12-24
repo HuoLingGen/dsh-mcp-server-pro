@@ -21,6 +21,8 @@ import { createOAuthServer } from './mcp/oauth.js'
 import { EventFeeds } from './mcp/feeds.js'
 import { ApprovalBroker } from './mcp/approvals.js'
 import { installTrace } from './mcp/trace.js'
+import { GptEvents, gptEventsPrincipal } from './mcp/events.js'
+import { installGptSteering } from './mcp/gpt-steering.js'
 import type { ConnectionInfo, ToolDeps } from './mcp/tools.js'
 import { installSettingsPagePolicy } from './settings.js'
 import { STATUS_ROUTE, type EndpointStatus } from './status.js'
@@ -220,11 +222,29 @@ export function apply(ctx: Context, config: unknown): void {
     }
   }
 
+  const oauth = createOAuthServer({
+    getConfig,
+    getOperatorPassword: () => effectiveOAuthAdminPassword().token,
+    onPersistenceError: (error) => log.warn(
+      '[dsh-mcp-server-pro] OAuth client registry persistence warning: %s',
+      error instanceof Error ? error.message : String(error),
+    ),
+  })
+
   // One push surface per plugin instance. The driver arms settlement watchers
   // through it and the HTTP handler publishes on the same bus, so it is created
   // before either: the driver needs the gating call at prompt time, and the
   // handler attaches its notifier here, once.
   const pushes = new EndpointPushes()
+  const gptEvents = new GptEvents({
+    onInboxUpdated: (uri) => pushes.resourceUpdatedNow(uri),
+    prepareOwnerValidation: () => oauth.prepare(),
+    isOwnerActive: (owner) => owner.startsWith('oauth-grant:') || owner.startsWith('oauth:') || owner.startsWith('oauth-token:')
+      ? oauth.isAccessTokenPrincipalActive(owner)
+      : gptEventsPrincipal(effectiveToken().token) === owner,
+    onError: (message, error) => log.warn('[dsh-mcp-server-pro] GPT Events %s: %s', message,
+      error instanceof Error ? error.message : String(error)),
+  })
   // The human-in-the-loop bridge: the approval answerer below feeds it, the
   // `approval_*` tools answer it, and the HTTP layer attaches the 2025-era
   // elicitation channel once its listener exists.
@@ -275,29 +295,39 @@ export function apply(ctx: Context, config: unknown): void {
   // first request can subscribe; disposal is tied to the plugin's own fiber.
   const feeds = new EventFeeds({ ctx, driver, pushes, log, getConfig })
   ctx.effect(() => {
+    // Agent lifecycle events are scope-filtered to the Agent instance. Register
+    // at Cordis root so the bridge observes inbox/pre-step events from every
+    // DSH session rather than only events inside this plugin's child scope.
+    const stopGptSteering = installGptSteering(ctx.root, gptEvents, {
+      onError: (message, error) => log.warn('[dsh-mcp-server-pro] %s: %s', message, error instanceof Error ? error.message : String(error)),
+      onQueued: (messageId) => log.info('[dsh-mcp-server-pro] DSH message %s queued in the GPT inbox until a client subscribes', messageId),
+    })
+    let stopGptEvents: (() => void) | undefined
+    let cancelled = false
+    void oauth.prepare().then(() => {
+      if (!cancelled) stopGptEvents = gptEvents.start()
+    }).catch((error: unknown) => log.warn(
+      '[dsh-mcp-server-pro] GPT Events startup could not load OAuth state: %s',
+      error instanceof Error ? error.message : String(error),
+    ))
     const stopFeeds = feeds.start()
     return () => {
+      cancelled = true
+      stopGptSteering()
+      stopGptEvents?.()
       stopFeeds()
       feeds.dispose()
       pushes.dispose()
     }
   }, 'dsh-mcp-server-pro push feeds')
   const deps: ToolDeps = { driver, getConfig, connection, status, log, feeds, approvals }
-  const oauth = createOAuthServer({
-    getConfig,
-    getOperatorPassword: () => effectiveOAuthAdminPassword().token,
-    onPersistenceError: (error) => log.warn(
-      '[dsh-mcp-server-pro] OAuth client registry persistence warning: %s',
-      error instanceof Error ? error.message : String(error),
-    ),
-  })
-
   const requestHandler = createRequestHandler({
     deps,
     getToken: () => effectiveToken().token,
     log,
     pushes,
     oauth,
+    gptEvents,
   })
   if (requestHandler.elicitApproval !== undefined) {
     const elicit = requestHandler.elicitApproval

@@ -170,6 +170,88 @@ afterEach(async () => {
 })
 
 describe('optional MCP OAuth 2.1 server', () => {
+  it('keeps an event principal stable across access-token refresh and revokes it when OAuth is disabled', async () => {
+    const running = await startOAuth()
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+      const verifier = randomBytes(32).toString('base64url')
+      const authorization = await authorize({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        verifier,
+      })
+      const initialResponse = await exchange({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        code: authorization.code,
+        verifier,
+      })
+      expect(initialResponse.status).toBe(200)
+      const initial = await initialResponse.json() as { access_token: string; refresh_token: string }
+      const principal = running.oauth.getAccessTokenPrincipal(initial.access_token)
+      expect(principal).toMatch(/^oauth-grant:[a-f0-9]{64}$/)
+      expect(running.oauth.isAccessTokenPrincipalActive(principal!)).toBe(true)
+
+      // Two authorizations of the same public OAuth client are distinct
+      // principals; one ChatGPT user's subscriptions must not expose another's.
+      const secondVerifier = randomBytes(32).toString('base64url')
+      const secondAuthorization = await authorize({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        verifier: secondVerifier,
+      })
+      const secondResponse = await exchange({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        code: secondAuthorization.code,
+        verifier: secondVerifier,
+      })
+      expect(secondResponse.status).toBe(200)
+      const secondToken = await secondResponse.json() as { access_token: string }
+      const secondPrincipal = running.oauth.getAccessTokenPrincipal(secondToken.access_token)
+      expect(secondPrincipal).toMatch(/^oauth-grant:[a-f0-9]{64}$/)
+      expect(secondPrincipal).not.toBe(principal)
+      expect(running.oauth.isAccessTokenPrincipalActive(secondPrincipal!)).toBe(true)
+
+      const refreshedResponse = await fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientId,
+          refresh_token: initial.refresh_token,
+          resource: running.resource,
+        }),
+      })
+      expect(refreshedResponse.status).toBe(200)
+      const refreshed = await refreshedResponse.json() as { access_token: string }
+      expect(running.oauth.getAccessTokenPrincipal(refreshed.access_token)).toBe(principal)
+
+      const originalNow = Date.now
+      try {
+        Date.now = () => originalNow() + 2 * 60 * 60_000
+        expect(running.oauth.isAccessTokenPrincipalActive(principal!)).toBe(true)
+      } finally {
+        Date.now = originalNow
+      }
+
+      running.config.oauth.enabled = false
+      running.oauth.syncConfig()
+      expect(running.oauth.isAccessTokenPrincipalActive(principal!)).toBe(false)
+    } finally {
+      await running.close()
+    }
+  })
+
   it('publishes MCP resource and authorization-server metadata', async () => {
     const running = await startOAuth()
     try {
@@ -346,6 +428,8 @@ describe('optional MCP OAuth 2.1 server', () => {
     expect(issued.status).toBe(200)
     const original = await issued.json() as { access_token: string; refresh_token: string }
     expect(first.oauth.validateAccessToken(original.access_token)).toBe(true)
+    const principal = first.oauth.getAccessTokenPrincipal(original.access_token)
+    expect(principal).toMatch(/^oauth-grant:[a-f0-9]{64}$/)
     const registry = first.clientStorePath
     const stableIssuer = first.issuer
     await first.close()
@@ -357,6 +441,7 @@ describe('optional MCP OAuth 2.1 server', () => {
       const metadata = await fetch(`${restarted.issuer}/.well-known/oauth-authorization-server`)
       expect(metadata.status).toBe(200)
       expect(restarted.oauth.validateAccessToken(original.access_token)).toBe(true)
+      expect(restarted.oauth.getAccessTokenPrincipal(original.access_token)).toBe(principal)
 
       const refreshed = await fetch(`${restarted.issuer}/oauth/token`, {
         method: 'POST',
@@ -371,6 +456,7 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(refreshed.status).toBe(200)
       const rotated = await refreshed.json() as { access_token: string; refresh_token: string }
       expect(restarted.oauth.validateAccessToken(rotated.access_token)).toBe(true)
+      expect(restarted.oauth.getAccessTokenPrincipal(rotated.access_token)).toBe(principal)
     } finally {
       await restarted.close()
     }

@@ -4,6 +4,7 @@ import type { EndpointStatus } from '../src/status.js'
 import type { DshLogger } from '../src/dsh/types.js'
 import type { FeedSurface } from '../src/mcp/feeds.js'
 import type { ApprovalBroker } from '../src/mcp/approvals.js'
+import type { GptEvents } from '../src/mcp/events.js'
 import { EndpointPushes } from '../src/mcp/push.js'
 import { createRequestHandler, startListener, type EndpointHandle } from '../src/mcp/http.js'
 import type { ConnectionInfo, McpDriver } from '../src/mcp/tools.js'
@@ -289,7 +290,7 @@ export function testConfig(overrides: Partial<Config['tools']> = {}, port = 0): 
 export async function boot(
   driver: McpDriver,
   config: Config = testConfig(),
-  options: { feeds?: FeedSurface; pushes?: EndpointPushes; approvals?: ApprovalBroker } = {},
+  options: { feeds?: FeedSurface; pushes?: EndpointPushes; approvals?: ApprovalBroker; gptEvents?: GptEvents } = {},
 ): Promise<{
   url: string
   stop: () => Promise<void>
@@ -330,6 +331,7 @@ export async function boot(
     getToken: () => TOKEN,
     log: silentLog,
     pushes,
+    ...(options.gptEvents === undefined ? {} : { gptEvents: options.gptEvents }),
   })
   const handle: EndpointHandle = await startListener({ config, handler: requestHandler.handle, log: silentLog })
   return {
@@ -346,7 +348,7 @@ export async function boot(
 export async function rpc(
   url: string,
   message: unknown,
-  options: { token?: string | null; protocolVersion?: string } = {},
+  options: { token?: string | null; protocolVersion?: string; sessionId?: string } = {},
 ): Promise<Response> {
   const headers: Record<string, string> = {
     'content-type': 'application/json',
@@ -354,6 +356,7 @@ export async function rpc(
   }
   if (options.token !== null) headers.authorization = `Bearer ${options.token ?? TOKEN}`
   if (options.protocolVersion !== undefined) headers['mcp-protocol-version'] = options.protocolVersion
+  if (options.sessionId !== undefined) headers['mcp-session-id'] = options.sessionId
   return await fetch(url, { method: 'POST', headers, body: JSON.stringify(message) })
 }
 

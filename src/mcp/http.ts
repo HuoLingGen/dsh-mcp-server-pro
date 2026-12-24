@@ -12,6 +12,7 @@ import {
   type JSONRPCMessage,
   type LegacyHttpHandler,
   type McpServerFactory,
+  type McpRequestContext,
 } from '@modelcontextprotocol/server'
 
 import type { Config } from '../config.js'
@@ -21,6 +22,7 @@ import type { OAuthServer } from './oauth.js'
 import { registerTools, type ToolDeps } from './tools.js'
 import { presentedToken, tokenMatches } from './token.js'
 import { SERVER_NAME, VERSION } from '../version.js'
+import { GptEvents, gptEventsOwner } from './events.js'
 
 /**
  * The workflow note an MCP client receives in its `initialize` result.
@@ -128,6 +130,8 @@ export interface RequestHandlerOptions {
   readonly pushes?: EndpointPushes
   /** Optional OAuth 2.1 server; absent means legacy bearer-token-only admission. */
   readonly oauth?: OAuthServer
+  /** Separate durable event/inbox plane; existing tool contracts do not change. */
+  readonly gptEvents?: GptEvents
 }
 
 /** The guarded Node request handler plus the handler's own teardown. */
@@ -716,12 +720,17 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
   // One shared factory defines the endpoint's surface once, so the modern
   // per-request leg, the 2025-era stateless fallback and every stateful 2025
   // session can never drift apart.
-  const factory: McpServerFactory = () => {
+  const factory: McpServerFactory = (context: McpRequestContext) => {
     const server = new McpServer(
       { name: SERVER_NAME, version: VERSION },
       { instructions: SERVER_INSTRUCTIONS },
     )
     registerTools(server, deps)
+    options.gptEvents?.register(server, gptEventsOwner(
+      context.requestInfo,
+      options.oauth?.getAccessTokenPrincipal,
+      options.oauth?.isEnabled(),
+    ))
     return server
   }
 

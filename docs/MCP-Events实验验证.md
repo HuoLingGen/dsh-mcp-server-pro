@@ -1,0 +1,183 @@
+# MCP Events 与 DSH to-gpt 消息旁路实验
+
+> 分支：`feat/gpt-steering-message-experiment`
+> 基线：`d7e2934`
+> 日期：2026-12-24
+> 阶段：实现已落入实验分支；静态检查通过；真实 ChatGPT webhook 与 DSH UI 联调待验证。
+
+## 1. 设计目标
+
+从 DSH 原生 UI 输入以 `to-gpt ` 开头的消息时：
+
+1. 不启动 DSH 本地 AI 对这条消息的推理。
+2. 不取消 DSH 正在执行的长任务。
+3. 尽快将消息送入独立 GPT Inbox，并通过 MCP Events 通知已订阅的 ChatGPT。
+4. GPT 收到事件后读取固定资源前缀 `dsh://bridge/gpt/inbox` 对应的订阅专属 URI，获取完整消息。
+5. 不修改 `session_prompt`、`dsh_tool_call`、`dsh_tool_list` 等现有工具的参数和返回契约。
+6. 不通过浏览器桥接，不复制历史上下文。
+
+## 2. 已确认的 DSH UI 入口
+
+检查了当前安装的 DSH 桌面版本中的 `dsh-client-ui-conversation` 和 `dsh-agent-loop` 源码，确认 UI 默认输入链路是：
+
+`SessionInput` → `InputHub.defaultSink` → `conversation.sendSession` → `Agent.send` → `ReactLoopInbox.splice`
+
+关键扩展点：
+
+- `agent/inbox/inserted`：消息进入 Agent Inbox 后立即触发，是 fire-and-forget 事件。Inbox splice 在返回给 Agent 的 wake-up 流程前发出该事件。
+- `agent.inbox.remove(messageId)`：支持按消息 ID 从 Inbox 移除消息。
+- `agent/pre-step`：模型步骤开始前的 waterfall 扩展点。Agent 先 claim Inbox，再执行 pre-step；只有返回 `kind: 'enter'` 才会进入 step 并提交该批用户消息。返回 `kind: 'reject'` 会在模型步骤前结束本轮。
+
+因此当前实现采用两道保护：
+
+1. **快速旁路：** 在 `agent/inbox/inserted` 中立即开始持久化发布。只有 GPT Inbox 写入成功后，才调用 `agent.inbox.remove(message.id)` 从本地 Agent 队列移除消息；这不会取消正在执行的任务。
+2. **竞态兜底：** 如果 Agent 在持久化完成前已经 claim 消息，`agent/pre-step` 会先从 waterfall payload 中剔除 `to-gpt ` 消息，再等待同一个发布 Promise。这样后续本地 Agent middleware 也看不到这条消息；如果批次只剩 to-gpt 消息，则返回 `{ kind: 'reject' }`。
+3. **失败保留：** 如果持久化失败，消息不会交给本地模型；已 claim 的消息会以 `wakeup: false` 重新放回 Agent Inbox，等待下一次重试。
+
+这样即使快速旁路未能移除已被 claim 的消息，也不会把它提交给本地模型。普通消息仍保留在原批次中。
+
+### 来源隔离
+
+- 只处理 `source.kind === 'user'` 且没有 `source.rpcId` 的用户消息。
+- MCP `session_prompt` 产生的请求带有 RPC 来源标记，不会被误路由。
+- 前缀必须位于消息正文开头，精确匹配 `to-gpt `。
+- 转发时移除前缀，只发送正文。
+- 若同一批次还包含普通消息，只剔除 to-gpt 消息，不影响普通消息。
+
+附件当前不转发二进制内容；如果输入包含非文本附件，Inbox 正文会明确附加“附件未转发”的说明，避免 GPT 误以为看到了附件。
+
+## 3. 固定资源与事件
+
+固定资源 URI 前缀：
+
+`dsh://bridge/gpt/inbox`
+
+每个订阅的完整 URI 带独立查询参数，例如：
+
+`dsh://bridge/gpt/inbox?subscription_id=sub_<32位十六进制ID>&message_id=msg_<UUID>`
+
+事件名称：
+
+`dsh.message.created`
+
+事件 payload 仅包含定位信息：
+
+~~~json
+{
+  "message_id": "msg_...",
+  "resource_uri": "dsh://bridge/gpt/inbox?subscription_id=sub_0123456789abcdef0123456789abcdef&message_id=msg_01234567-89ab-cdef-0123-456789abcdef",
+  "sequence": 12
+}
+~~~
+
+完整消息保存在资源中。事件只负责唤醒和定位，不把正文混入通知，也不改变现有工具结果。资源 URI 同时绑定订阅 ID 和单条消息 ID；一次读取只返回这一条消息，不返回 Inbox 历史。
+
+Inbox 消息包含：
+
+- 消息 ID、单调递增序号、UTC 创建时间
+- 来源（当前为 `dsh-ui`）
+- 正文
+- 内部 DSH 来源消息 ID（只用于幂等去重，不向 GPT 暴露）
+
+### 会话隔离与目标选择
+
+- OAuth grant principal 区分不同授权，但同一授权仍可能被多个 ChatGPT 对话复用；因此不能只按 principal 隔离 Inbox。
+- 每个事件订阅都有独立 `subscription_id`，消息 audience 保存订阅 ID，而不是 OAuth principal。
+- 资源模板使用固定 URI 前缀、订阅 ID 和消息 ID 查询参数；读取时同时验证当前认证 principal、订阅所有者和消息 audience 一致，且只返回指定的一条消息。
+- DSH UI 的 `to-gpt` 没有携带 ChatGPT 对话 ID，服务器无法识别浏览器当前前台标签页。当前采用“最近一次激活（新建或刷新）的有效订阅作为唯一目标”的明确规则，不向所有 ChatGPT 会话广播。
+- 这是单一当前目标的启发式选择，不是浏览器活动标签页检测；如果多个 ChatGPT 对话同时刷新订阅，最后完成激活的订阅会成为目标。
+
+### 离线排队与幂等
+
+- 若发送时没有订阅者，消息进入未分配队列，不会被转交给本地 AI。
+- 第一个有效订阅建立后，未分配消息会分配给该订阅并由后台 worker 投递。
+- DSH session ID + 原始消息 ID 作为幂等键，避免 inbox/inserted 和 pre-step 兜底重复创建消息。
+- 未分配消息最多 500 条；消息正文最大 32 KiB；待投递队列最多 2,000 条；Inbox 保留最近 500 条，并保护仍在投递或等待订阅的消息。
+- 无订阅时消息保持未分配；首个有效订阅领取未分配消息。后续新消息只发往最近激活的有效订阅。
+- 同一 OAuth principal 下不同订阅也无法读取彼此的 Inbox；取消订阅或主体失效后，原订阅 URI 不再返回消息。
+
+## 4. Webhook 安全与可靠性
+
+已实现：
+
+- HTTPS callback URL 校验，禁止 URL 用户名、密码和 fragment。
+- DNS 解析后检查所有地址；只要答案中含私网或非公网地址就拒绝。
+- 连接到已验证的 IP，同时保留原始 hostname 进行 Host 和 TLS 证书验证。
+- 不使用代理、不跟随重定向，防止 DNS rebinding / SSRF 绕过。
+- 订阅时发送 challenge，要求 callback 返回相同 challenge；验证结果按订阅主体、URL 和密钥缓存。
+- 使用 Standard Webhooks 风格 HMAC-SHA256 签名：`webhook-id`、`webhook-timestamp`、`webhook-signature`。
+- 事件正文序列化一次，签名和发送使用相同字节内容。
+- 每次重试生成新的时间戳和签名，但保持原事件 ID 不变。
+- 有界重试；2xx 确认投递，410/413 和其他明确 4xx 不重试。
+- 支持密钥轮换：短暂宽限期内同时使用新旧密钥签名。
+- 消息、订阅和待投递 outbox 持久化到 DSH home 下的 `dsh-mcp-server-pro/gpt-events.json`。
+- 订阅采用 30 天可续期租约，返回 `refreshBefore`，不授予永久订阅。
+- `ttlMs` 省略时采用 30 天默认值；`ttlMs: null` 虽表示请求永久订阅，本实现明确不授予永久租约，仍返回有限的 `refreshBefore`。
+
+## 5. OAuth 身份与订阅生命周期
+
+不能直接用短期 access token 的 hash 作为订阅身份，否则 token 刷新会产生新的订阅 ID。
+
+当前处理方式：
+
+- OAuth access token 映射到稳定的授权 grant principal（只保存 grant ID 的 hash，不保存原始 token）。
+- 同一个 OAuth client 的不同授权 grant 使用不同 principal，避免不同用户共享订阅身份；access token 刷新前后 principal 保持不变。
+- 旧版 OAuth access token 若尚无 grant ID，不会被用于创建 Events 订阅；首次 refresh 会为该 refresh grant 建立并持久化新的 grant ID。
+- 有效 refresh grant 可在 access token 过期后维持订阅身份有效。
+- OAuth 被禁用或主体失效后，后台投递会停止并清理对应订阅。
+- 静态 bearer token 模式仍使用 bearer token hash 作为主体。
+- 插件启动后台投递前先加载 OAuth 持久化状态，避免启动时误判订阅主体失效。
+
+## 6. 代码落点
+
+| 文件 | 职责 |
+|---|---|
+| `src/mcp/events.ts` | 固定资源前缀与订阅专属资源 URI、事件目录、订阅/取消订阅、Webhook 验证/签名/重试、持久化 Inbox |
+| `src/mcp/gpt-steering.ts` | DSH UI `to-gpt ` 识别、立即移除本地 Inbox、pre-step 兜底 |
+| `src/mcp/http.ts` | 在共享 MCP Server factory 注册 Events 能力、方法和资源 |
+| `src/mcp/oauth.ts` | 稳定 OAuth principal、refresh grant 生命周期验证、启动状态准备 |
+| `src/index.ts` | 生命周期管理、资源更新通知、DSH Agent 事件钩子安装 |
+
+## 7. 验证状态
+
+### 已通过
+
+- TypeScript 主项目类型检查：`tsc --noEmit`
+- 客户端类型检查：`tsc -p tsconfig.client.json`
+- `npm run build` 成功，生成服务端和设置面板客户端构建产物；`lib/index.js` 可被 Node 24.22.1 正常导入。
+- MCP SDK `ResourceTemplate` 已通过独立运行验证，可从资源 URI 正确解析 `subscription_id` 和 `message_id`。
+- `node tools/check-docs.mjs` 与 `git diff --check` 通过。
+- 旧版 Streamable HTTP 的 initialize / events/list / subscribe / resources/read 探针。
+- MCP 2026 `server/discover` 与 `events/subscribe` 探针。
+- SDK 底层自定义请求注册与 `capabilities.events` 声明。
+- 源码级核对 DSH UI 输入链路、Inbox 插入事件、按 ID 移除接口和 pre-step reject 语义。
+- 同一 OAuth principal 下多订阅的 Inbox 隔离、同一 OAuth client 不同授权 grant 的 principal 隔离，以及“最近激活订阅为唯一目标”的选择规则（新增单元测试，待执行）。
+
+### 自动化测试受限
+
+尝试运行：
+
+`vitest run tests/mcp-events.test.ts tests/gpt-steering.test.ts tests/oauth.test.ts --pool=threads --maxWorkers=1 --minWorkers=1 --configLoader native`
+
+Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触发 `spawn EPERM`，三个测试文件均未进入收集阶段（显示 0 tests）。随后尝试的单线程模式也在测试收集前失败。额外的 esbuild 原生 smoke runner 同样因 esbuild service 无法创建子进程而未执行断言。这不是测试断言失败；但不能把它记为测试通过。对应单元测试文件已添加，需在正常本机 CI / GitHub Actions 环境执行。
+
+### 仍待真实环境验证
+
+1. 将当前分支构建并加载到 DSH 桌面环境，确认两个 Agent 事件钩子实际触发。
+2. 从 DSH UI 输入 `to-gpt ...`，确认 Inbox 消息被立即移除且本地 AI 不产生对应 step。
+3. 在另一个 DSH UI 消息中输入普通文本，确认它仍按原路径交给本地 AI。
+4. 通过已配置的 ChatGPT MCP Events 连接完成真实订阅和 callback challenge。
+5. 在 DSH 本地工具长时间运行时发送 `to-gpt `，确认 webhook 在工具仍运行期间到达 ChatGPT，且 GPT 读取事件给出的订阅专属资源 URI 后能看到完整消息。
+6. 验证 ChatGPT 断开、重新连接、OAuth access token 刷新、Webhook 暂时失败后的恢复行为。
+
+真实 ChatGPT webhook 尚未完成端到端投递验证。前期协议探针只证明了 SDK handler 和 Events 能力声明可工作，不能替代当前完整实现的自动化测试或 ChatGPT 真实回调验证。
+
+## 8. 当前安全边界
+
+- 没有修改 `session_prompt`、`dsh_tool_call`、`dsh_tool_list` 的输入输出 schema。
+- 没有把 Steering 消息追加到任何文件读取或命令执行结果。
+- 没有取消正在运行的 DSH Agent 任务。
+- 不会把 MCP `session_prompt` 来源消息再次转发给 GPT。
+- 当前只转发文本，不转发图片、文件或其他二进制附件。
+- 如果没有可用订阅者，消息先排队；不会回退给本地 AI。
+- 只有最近激活的一个有效 ChatGPT 订阅接收新 `to-gpt` 消息；当前版本不提供在 DSH 输入中显式指定订阅 ID 的语法。

@@ -49,10 +49,15 @@ interface AuthorizationCode extends PendingAuthorization {
 interface AccessToken {
   readonly resource: string
   readonly expiresAt: number
+  /** Stable authorization-grant identity across short-lived access-token refreshes. */
+  readonly clientId?: string
+  readonly grantId?: string
 }
 
 interface RefreshToken {
   readonly clientId: string
+  /** Distinguishes users/grants that share the same public OAuth client ID. */
+  readonly grantId?: string
   readonly resource: string
   readonly expiresAt: number
 }
@@ -71,6 +76,8 @@ interface LoginFailures {
 }
 
 export interface OAuthServer {
+  /** Load persisted client/token state before background event delivery starts. */
+  prepare(): Promise<void>
   /** Whether a pathname belongs to this server's reserved OAuth namespace. */
   isReservedPath(pathname: string): boolean
   /** Handle a reserved OAuth path. Returns false only for paths outside that namespace. */
@@ -81,6 +88,10 @@ export interface OAuthServer {
   isEnabled(): boolean
   /** Validate an issued access token for this MCP resource. */
   validateAccessToken(token: string | undefined): boolean
+  /** Stable opaque principal for a currently valid access token. */
+  getAccessTokenPrincipal(token: string | undefined): string | undefined
+  /** Recheck a subscription principal against currently valid access tokens. */
+  isAccessTokenPrincipalActive(principal: string): boolean
   /** The RFC 9728 metadata URL advertised in a 401 challenge. */
   challenge(): string
   /** Extra exact paths that must be mounted beside the MCP endpoint. */
@@ -603,7 +614,12 @@ export function createOAuthServer(input: {
             || !/^[A-Za-z0-9_-]{40,}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) continue
           const token = entry[1] as Record<string, unknown>
           if (token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()) {
-            accessTokens.set(entry[0], { resource: current.resource, expiresAt: token.expiresAt })
+            accessTokens.set(entry[0], {
+              resource: current.resource,
+              expiresAt: token.expiresAt,
+              ...(typeof token.clientId === 'string' ? { clientId: token.clientId } : {}),
+              ...(typeof token.grantId === 'string' ? { grantId: token.grantId } : {}),
+            })
           }
         }
         for (const entry of value.refreshTokens) {
@@ -612,7 +628,12 @@ export function createOAuthServer(input: {
           const token = entry[1] as Record<string, unknown>
           if (typeof token.clientId === 'string' && clients.has(token.clientId)
             && token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()) {
-            refreshTokens.set(entry[0], { clientId: token.clientId, resource: current.resource, expiresAt: token.expiresAt })
+            refreshTokens.set(entry[0], {
+              clientId: token.clientId,
+              ...(typeof token.grantId === 'string' ? { grantId: token.grantId } : {}),
+              resource: current.resource,
+              expiresAt: token.expiresAt,
+            })
           }
         }
       } catch (error) {
@@ -958,9 +979,19 @@ export function createOAuthServer(input: {
       cleanup(now)
       const accessToken = randomId()
       const nextRefreshToken = randomId()
-      accessTokens.set(accessToken, { resource, expiresAt: now + ACCESS_TOKEN_TTL_MS })
+      // Upgrade legacy refresh grants on their first rotation. Access tokens
+      // issued before grant IDs existed are not eligible for Events identity;
+      // the newly issued token receives a stable per-grant principal.
+      const grantId = saved.grantId ?? randomId()
+      accessTokens.set(accessToken, {
+        resource,
+        expiresAt: now + ACCESS_TOKEN_TTL_MS,
+        clientId,
+        grantId,
+      })
       refreshTokens.set(nextRefreshToken, {
         clientId,
+        grantId,
         resource,
         expiresAt: now + REFRESH_TOKEN_TTL_MS,
       })
@@ -1002,7 +1033,8 @@ export function createOAuthServer(input: {
     const now = Date.now()
     cleanup(now)
     const accessToken = randomId()
-    accessTokens.set(accessToken, { resource, expiresAt: now + ACCESS_TOKEN_TTL_MS })
+    const grantId = randomId()
+    accessTokens.set(accessToken, { resource, expiresAt: now + ACCESS_TOKEN_TTL_MS, clientId, grantId })
     const tokenResponse: Record<string, unknown> = {
       access_token: accessToken,
       token_type: 'Bearer',
@@ -1012,6 +1044,7 @@ export function createOAuthServer(input: {
       const refreshToken = randomId()
       refreshTokens.set(refreshToken, {
         clientId,
+        grantId,
         resource,
         expiresAt: now + REFRESH_TOKEN_TTL_MS,
       })
@@ -1077,6 +1110,11 @@ export function createOAuthServer(input: {
   return {
     isReservedPath,
     handle,
+    prepare: async () => {
+      await clientsReady
+      await ensureTokensReady()
+      syncState()
+    },
     syncConfig: () => {
       syncState()
       if (tokensNeedPersistence) {
@@ -1091,6 +1129,47 @@ export function createOAuthServer(input: {
       cleanup(now)
       const entry = accessTokens.get(token)
       return entry !== undefined && entry.resource === current.resource && entry.expiresAt > now
+    },
+    getAccessTokenPrincipal: (token) => {
+      const current = syncState()
+      if (!current.enabled || token === undefined || token === '') return undefined
+      const now = Date.now()
+      cleanup(now)
+      const entry = accessTokens.get(token)
+      if (entry === undefined || entry.resource !== current.resource || entry.expiresAt <= now) return undefined
+      return entry.grantId !== undefined
+        ? `oauth-grant:${createHash('sha256').update(`oauth-grant:${entry.grantId}`).digest('hex')}`
+        : entry.clientId === undefined
+        ? undefined
+        : `oauth:${createHash('sha256').update(`oauth:${entry.clientId}`).digest('hex')}`
+    },
+    isAccessTokenPrincipalActive: (principal) => {
+      const current = syncState()
+      if (!current.enabled) return false
+      const now = Date.now()
+      cleanup(now)
+      for (const entry of accessTokens.values()) {
+        if (entry.resource !== current.resource || entry.expiresAt <= now) continue
+        const candidate = entry.grantId !== undefined
+          ? `oauth-grant:${createHash('sha256').update(`oauth-grant:${entry.grantId}`).digest('hex')}`
+          : entry.clientId === undefined
+          ? undefined
+          : `oauth:${createHash('sha256').update(`oauth:${entry.clientId}`).digest('hex')}`
+        if (candidate !== undefined && candidate === principal) return true
+      }
+      // An OAuth authorization grant may keep its webhook subscription alive between short
+      // access-token renewals. A still-valid refresh grant is the durable proof
+      // that the client remains authorized; it also means a quiet ChatGPT
+      // conversation does not lose its event stream after the one-hour access
+      // token expires.
+      for (const entry of refreshTokens.values()) {
+        if (entry.resource !== current.resource || entry.expiresAt <= now) continue
+        const candidate = entry.grantId !== undefined
+          ? `oauth-grant:${createHash('sha256').update(`oauth-grant:${entry.grantId}`).digest('hex')}`
+          : `oauth:${createHash('sha256').update(`oauth:${entry.clientId}`).digest('hex')}`
+        if (candidate === principal) return true
+      }
+      return false
     },
     challenge: () => {
       const current = syncState()
