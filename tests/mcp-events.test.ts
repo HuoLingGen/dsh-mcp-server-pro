@@ -391,16 +391,23 @@ describe('MCP Events GPT inbox', () => {
       const firstInbox = JSON.parse(firstBody.result?.contents?.[0]?.text ?? '{}') as { messages?: { text: string }[] }
       expect(firstInbox.messages?.map((message) => message.text)).toEqual(['仅授权 A 可以读取这条消息'])
 
+      const initializedSecond = await rpc(endpoint.url, {
+        jsonrpc: '2.0', id: 3, method: 'initialize',
+        params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'oauth-isolation-test-second', version: '1' } },
+      }, { token: secondToken })
+      expect(initializedSecond.status).toBe(200)
+      const secondSessionId = initializedSecond.headers.get('mcp-session-id') ?? undefined
+
       const readAsSecond = await rpc(endpoint.url, {
-        jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri },
-      }, { token: secondToken, protocolVersion: '2025-03-26', sessionId })
-      const secondBody = await readJsonRpc(readAsSecond, 3) as { result?: { contents?: { text?: string }[] } }
+        jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri },
+      }, { token: secondToken, protocolVersion: '2025-03-26', sessionId: secondSessionId })
+      const secondBody = await readJsonRpc(readAsSecond, 4) as { result?: { contents?: { text?: string }[] } }
       const secondInbox = JSON.parse(secondBody.result?.contents?.[0]?.text ?? '{}') as { messages?: unknown[] }
       expect(secondInbox.messages).toEqual([])
 
       const rejected = await rpc(endpoint.url, {
-        jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri },
-      }, { token: 'not-a-valid-oauth-token', protocolVersion: '2025-03-26', sessionId })
+        jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri },
+      }, { token: 'not-a-valid-oauth-token', protocolVersion: '2025-03-26', sessionId: secondSessionId })
       expect(rejected.status).toBe(401)
     } finally {
       await endpoint.stop()
