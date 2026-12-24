@@ -262,3 +262,10 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - `isAccessTokenPrincipalActive()` 会把仍有效的 access token 或 refresh token 作为 grant 活跃证明。刷新时旧 refresh token 被轮换移除，但同一 grant 的新 refresh token 继续维持 principal；这不是撤销 grant。
 - 当前可确认的失效路径是：OAuth 被全局禁用、issuer/resource 身份变化导致 token 状态清空，或相关 token 自然过期。不能据此声称管理员或用户能够单独撤销某一次授权。
 - 对 GPT Events 的影响：只要某 grant 的 refresh token 仍有效，该 grant 的订阅仍可被视为活跃，即使短期 access token 已过期。若需要立即撤销单个 ChatGPT 授权，应另行设计并测试 RFC 7009 风格的 token revocation 或等价的 grant 撤销机制，并确保 access token、refresh token 与该 grant 的 Events 订阅同时失效。本轮只记录证据边界，不擅自扩大 OAuth 协议实现范围。
+
+### 9.9 Refresh Token 重放检测边界
+
+- 现有 `oauth.test.ts` 已验证 refresh token 轮换后，旧 token 再次提交会收到 HTTP 400 `invalid_grant`；因此旧 token 本身不能再次换取 access token。
+- 但 `src/mcp/oauth.ts` 在轮换时只从 `refreshTokens` Map 删除旧 token，没有保留已消费 token 与 grant 的关联。旧 token 再次出现时与随机无效 token 一样被拒绝，不会撤销同一 grant 当前的新 refresh token，也不会让该 grant 的 Events principal 立即失效。
+- 这属于 refresh-token rotation 的重放/失窃响应能力缺口，而不是旧 token 可以重复兑换的证据。若要实现 reuse detection，应保存有界、可持久化的已消费 token 指纹及其 grant 关联；检测到已消费 token 重放时撤销该 grant 的全部活动 token，并让 `isAccessTokenPrincipalActive()` 立即返回 false，同时回收对应 Events 订阅。
+- 当前测试只断言重放请求返回 `invalid_grant`，没有断言 grant family 被撤销。后续若实现该策略，应补充“旧 refresh token 重放会使新 refresh token 失效、principal 失效、Events 订阅清理”的端到端单元测试。本轮只记录风险和测试缺口，不改生产 token 存储结构。
