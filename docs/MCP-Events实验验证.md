@@ -252,6 +252,13 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - 复核发现：`oauth.test.ts` 已验证同一 OAuth client 的两次独立授权得到不同 `oauth-grant` principal，但原 MCP Events HTTP harness 固定使用单一静态 Bearer token，无法直接覆盖两个授权主体访问同一资源 URI 的协议边界。
 - 扩展 `tests/harness.ts` 的 `boot()` 可选参数，允许测试注入 `OAuthServer`；默认测试仍沿用原静态 token 路径，不改变生产代码或现有调用方式。
 - 新增 `mcp-events.test.ts` 协议级回归：两个有效 access token 分别映射到不同 grant principal，并分别初始化独立 MCP Session；授权 A 可以读取其订阅消息，授权 B 在自己的 Session 中访问同一 subscription/message URI 只能得到空 Inbox，未授权 token 返回 HTTP 401。独立 Session 可排除复用 Session 状态造成的假阳性。
-- 该用例使用结构化 OAuth 测试替身验证 HTTP admission、请求 principal 派生和 `resources/read` owner 校验的组合；OAuth grant 的真实签发、刷新和撤销生命周期仍由 `oauth.test.ts` 独立覆盖。它不是完整真实 OAuth server 或 ChatGPT webhook 端到端验收。
+- 该用例使用结构化 OAuth 测试替身验证 HTTP admission、请求 principal 派生和 `resources/read` owner 校验的组合；OAuth grant 的真实签发与刷新由 `oauth.test.ts` 独立覆盖。该文件中的“撤销”测试只验证全局禁用 OAuth 后主体失效，不代表支持单个授权 grant 的独立撤销。
 - 当前三个重点测试文件定义 36 个用例：`gpt-steering` 6 个、`mcp-events` 17 个、`oauth` 13 个。数量仅表示测试定义，不表示断言已执行或通过。
 - 本轮 `tsc --noEmit` 成功，`git diff --check` 通过；Vitest 未运行，避免重复已确认的 DSH 沙箱 `spawn EPERM` 阻塞。需在普通 Windows PowerShell 或 CI runner 执行完整测试。
+
+### 9.8 OAuth 单个授权撤销能力边界
+
+- 只读审查 `src/mcp/oauth.ts` 的 OAuth 路由注册：当前公开路由包含 metadata、register、authorize、token，没有 `/oauth/revoke`；代码中也没有单个 grant 撤销处理器。
+- `isAccessTokenPrincipalActive()` 会把仍有效的 access token 或 refresh token 作为 grant 活跃证明。刷新时旧 refresh token 被轮换移除，但同一 grant 的新 refresh token 继续维持 principal；这不是撤销 grant。
+- 当前可确认的失效路径是：OAuth 被全局禁用、issuer/resource 身份变化导致 token 状态清空，或相关 token 自然过期。不能据此声称管理员或用户能够单独撤销某一次授权。
+- 对 GPT Events 的影响：只要某 grant 的 refresh token 仍有效，该 grant 的订阅仍可被视为活跃，即使短期 access token 已过期。若需要立即撤销单个 ChatGPT 授权，应另行设计并测试 RFC 7009 风格的 token revocation 或等价的 grant 撤销机制，并确保 access token、refresh token 与该 grant 的 Events 订阅同时失效。本轮只记录证据边界，不擅自扩大 OAuth 协议实现范围。
