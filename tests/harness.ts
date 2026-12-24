@@ -5,6 +5,7 @@ import type { DshLogger } from '../src/dsh/types.js'
 import type { FeedSurface } from '../src/mcp/feeds.js'
 import type { ApprovalBroker } from '../src/mcp/approvals.js'
 import type { GptEvents } from '../src/mcp/events.js'
+import type { OAuthServer } from '../src/mcp/oauth.js'
 import { EndpointPushes } from '../src/mcp/push.js'
 import { createRequestHandler, startListener, type EndpointHandle } from '../src/mcp/http.js'
 import type { ConnectionInfo, McpDriver } from '../src/mcp/tools.js'
@@ -290,7 +291,7 @@ export function testConfig(overrides: Partial<Config['tools']> = {}, port = 0): 
 export async function boot(
   driver: McpDriver,
   config: Config = testConfig(),
-  options: { feeds?: FeedSurface; pushes?: EndpointPushes; approvals?: ApprovalBroker; gptEvents?: GptEvents } = {},
+  options: { feeds?: FeedSurface; pushes?: EndpointPushes; approvals?: ApprovalBroker; gptEvents?: GptEvents; oauth?: OAuthServer } = {},
 ): Promise<{
   url: string
   stop: () => Promise<void>
@@ -332,6 +333,7 @@ export async function boot(
     log: silentLog,
     pushes,
     ...(options.gptEvents === undefined ? {} : { gptEvents: options.gptEvents }),
+    ...(options.oauth === undefined ? {} : { oauth: options.oauth }),
   })
   const handle: EndpointHandle = await startListener({ config, handler: requestHandler.handle, log: silentLog })
   return {

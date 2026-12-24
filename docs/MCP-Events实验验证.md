@@ -246,3 +246,12 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - 资源读取隔离复核：`readInbox()` 已有不同 owner 的底层隔离测试；Streamable HTTP 端点已有同一 owner 的 `resources/read` 成功测试。本轮未发现底层跨 owner 测试缺失，不将其误记为漏洞；协议层跨身份拒绝响应仍可作为后续增强项。
 - 三个重点测试文件用例定义由 34 增至 35（`gpt-steering` 6、`mcp-events` 16、`oauth` 13）。这是测试定义数量，不代表断言已执行或通过；仍需在普通 Windows PowerShell 或 CI runner 执行 `pnpm test`。
 - 本轮只增加测试和验证记录，不改生产逻辑、依赖、配置或凭据；未触碰 `.tmp-build/`，未 Push、发布、部署或重载插件。
+
+### 9.7 OAuth grant 到 MCP 资源读取的协议边界回归
+
+- 复核发现：`oauth.test.ts` 已验证同一 OAuth client 的两次独立授权得到不同 `oauth-grant` principal，但原 MCP Events HTTP harness 固定使用单一静态 Bearer token，无法直接覆盖两个授权主体访问同一资源 URI 的协议边界。
+- 扩展 `tests/harness.ts` 的 `boot()` 可选参数，允许测试注入 `OAuthServer`；默认测试仍沿用原静态 token 路径，不改变生产代码或现有调用方式。
+- 新增 `mcp-events.test.ts` 协议级回归：两个有效 access token 分别映射到不同 grant principal；授权 A 可以读取其订阅消息，授权 B 对同一 subscription/message URI 只能得到空 Inbox，未授权 token 返回 HTTP 401。
+- 该用例使用结构化 OAuth 测试替身验证 HTTP admission、请求 principal 派生和 `resources/read` owner 校验的组合；OAuth grant 的真实签发、刷新和撤销生命周期仍由 `oauth.test.ts` 独立覆盖。它不是完整真实 OAuth server 或 ChatGPT webhook 端到端验收。
+- 当前三个重点测试文件定义 36 个用例：`gpt-steering` 6 个、`mcp-events` 17 个、`oauth` 13 个。数量仅表示测试定义，不表示断言已执行或通过。
+- 本轮 `tsc --noEmit` 成功，`git diff --check` 通过；Vitest 未运行，避免重复已确认的 DSH 沙箱 `spawn EPERM` 阻塞。需在普通 Windows PowerShell 或 CI runner 执行完整测试。

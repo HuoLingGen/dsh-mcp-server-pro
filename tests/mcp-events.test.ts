@@ -343,6 +343,70 @@ describe('MCP Events GPT inbox', () => {
     }
   })
 
+  it('isolates resource reads by OAuth grant principal at the HTTP protocol boundary', async () => {
+    const firstToken = 'oauth-access-token-first'
+    const secondToken = 'oauth-access-token-second'
+    const firstPrincipal = 'oauth-grant:first-authorization'
+    const secondPrincipal = 'oauth-grant:second-authorization'
+    const post = async (_url: string, _headers: Record<string, string>, body: string) => {
+      const payload = JSON.parse(body) as Record<string, unknown>
+      if (payload.type === 'verification') return { status: 200, body: JSON.stringify({ challenge: payload.challenge }) }
+      return { status: 202, body: '' }
+    }
+    const events = new GptEvents({ storePath, post })
+    const subscription = await events.subscribe(firstPrincipal, {
+      name: GPT_MESSAGE_EVENT,
+      arguments: {},
+      delivery: { mode: 'webhook', url: 'https://receiver.example.test/oauth-owner', secret },
+    })
+    const published = await events.publishMessage('仅授权 A 可以读取这条消息')
+    const oauth = {
+      prepare: async () => {},
+      isReservedPath: () => false,
+      handle: async () => false,
+      syncConfig: () => {},
+      isEnabled: () => true,
+      validateAccessToken: (token: string | undefined) => token === firstToken || token === secondToken,
+      getAccessTokenPrincipal: (token: string | undefined) => token === firstToken
+        ? firstPrincipal
+        : token === secondToken ? secondPrincipal : undefined,
+      isAccessTokenPrincipalActive: (principal: string) => principal === firstPrincipal || principal === secondPrincipal,
+      challenge: () => 'Bearer realm="oauth-test"',
+      paths: [],
+    }
+    const endpoint = await boot(stubDriver(), testConfig(), { gptEvents: events, oauth })
+    try {
+      const initialized = await rpc(endpoint.url, {
+        jsonrpc: '2.0', id: 1, method: 'initialize',
+        params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'oauth-isolation-test', version: '1' } },
+      }, { token: firstToken })
+      expect(initialized.status).toBe(200)
+      const sessionId = initialized.headers.get('mcp-session-id') ?? undefined
+      const uri = gptInboxUri(subscription.id, published.id)
+
+      const readAsFirst = await rpc(endpoint.url, {
+        jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri },
+      }, { token: firstToken, protocolVersion: '2025-03-26', sessionId })
+      const firstBody = await readJsonRpc(readAsFirst, 2) as { result?: { contents?: { text?: string }[] } }
+      const firstInbox = JSON.parse(firstBody.result?.contents?.[0]?.text ?? '{}') as { messages?: { text: string }[] }
+      expect(firstInbox.messages?.map((message) => message.text)).toEqual(['仅授权 A 可以读取这条消息'])
+
+      const readAsSecond = await rpc(endpoint.url, {
+        jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri },
+      }, { token: secondToken, protocolVersion: '2025-03-26', sessionId })
+      const secondBody = await readJsonRpc(readAsSecond, 3) as { result?: { contents?: { text?: string }[] } }
+      const secondInbox = JSON.parse(secondBody.result?.contents?.[0]?.text ?? '{}') as { messages?: unknown[] }
+      expect(secondInbox.messages).toEqual([])
+
+      const rejected = await rpc(endpoint.url, {
+        jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri },
+      }, { token: 'not-a-valid-oauth-token', protocolVersion: '2025-03-26', sessionId })
+      expect(rejected.status).toBe(401)
+    } finally {
+      await endpoint.stop()
+    }
+  })
+
   it('queues messages before the first subscriber, drains them on subscribe, and deduplicates source message IDs', async () => {
     const delivered: Record<string, unknown>[] = []
     const post = async (_url: string, _headers: Record<string, string>, body: string) => {
