@@ -214,6 +214,6 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 
 - 静态审查发现 `verifiedCallbacks` 原先只有 1 小时 TTL，但没有容量上限；认证用户持续创建不同 callback URL 时，进程内 Map 可能无限增长。
 - 已在 `0c504ba` 中限制最多 512 项，过期项在写入时清理，满容量时按最近使用顺序淘汰；缓存命中会更新 LRU 顺序，但不延长原始 challenge 验证时间。
-- 新增 `mcp-events.test.ts` 缓存容量和淘汰顺序用例。该用例尚未由 Vitest 执行，不能视为测试通过。
+- 三个重点测试文件目前定义 32 个用例：`gpt-steering` 5 个、`mcp-events` 14 个、`oauth` 13 个；新增 `mcp-events.test.ts` 缓存容量和淘汰顺序用例。所有这些用例仍待正常 Windows 终端或 CI 执行，不能视为测试通过。
 - 提交后 `npm run typecheck`、`npm run build`、`node tools/check-docs.mjs`、`git diff --check` 均通过。构建仍提示客户端缺少 `logo-light.png` README 标记，并有上游依赖 DTS 相对模块声明 warning；esbuild service 因沙箱限制回退到 CLI 后构建成功。
 - 本轮没有重跑 Vitest：已知 Vite Windows 路径规范化会在 test collection 前触发 `spawn EPERM`，重复同类命令不会提供新的验证证据。
