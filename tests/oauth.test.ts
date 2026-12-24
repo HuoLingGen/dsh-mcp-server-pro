@@ -252,6 +252,63 @@ describe('optional MCP OAuth 2.1 server', () => {
     }
   })
 
+  it('revokes every token in a grant family when a rotated refresh token is replayed', async () => {
+    const running = await startOAuth()
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+      const verifier = randomBytes(32).toString('base64url')
+      const authorization = await authorize({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        verifier,
+      })
+      const issued = await exchange({
+        issuer: running.issuer,
+        resource: running.resource,
+        clientId,
+        redirectUri,
+        code: authorization.code,
+        verifier,
+      })
+      expect(issued.status).toBe(200)
+      const original = await issued.json() as { access_token: string; refresh_token: string }
+      const principal = running.oauth.getAccessTokenPrincipal(original.access_token)
+      expect(principal).toBeTruthy()
+
+      const refresh = (refreshToken: string) => fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientId,
+          refresh_token: refreshToken,
+          resource: running.resource,
+        }),
+      })
+
+      const rotatedResponse = await refresh(original.refresh_token)
+      expect(rotatedResponse.status).toBe(200)
+      const rotated = await rotatedResponse.json() as { access_token: string; refresh_token: string }
+      expect(running.oauth.getAccessTokenPrincipal(rotated.access_token)).toBe(principal)
+      expect(running.oauth.validateAccessToken(original.access_token)).toBe(true)
+      expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(true)
+
+      const replay = await refresh(original.refresh_token)
+      expect(replay.status).toBe(400)
+      expect(await replay.json()).toMatchObject({ error: 'invalid_grant' })
+
+      expect(running.oauth.validateAccessToken(original.access_token)).toBe(false)
+      expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(false)
+      expect(running.oauth.isAccessTokenPrincipalActive(principal!)).toBe(false)
+      expect((await refresh(rotated.refresh_token)).status).toBe(400)
+    } finally {
+      await running.close()
+    }
+  })
+
   it('publishes MCP resource and authorization-server metadata', async () => {
     const running = await startOAuth()
     try {
