@@ -217,3 +217,15 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - 三个重点测试文件目前定义 32 个用例：`gpt-steering` 5 个、`mcp-events` 14 个、`oauth` 13 个；新增 `mcp-events.test.ts` 缓存容量和淘汰顺序用例。所有这些用例仍待正常 Windows 终端或 CI 执行，不能视为测试通过。
 - 提交后 `npm run typecheck`、`npm run build`、`node tools/check-docs.mjs`、`git diff --check` 均通过。构建仍提示客户端缺少 `logo-light.png` README 标记，并有上游依赖 DTS 相对模块声明 warning；esbuild service 因沙箱限制回退到 CLI 后构建成功。
 - 本轮没有重跑 Vitest：已知 Vite Windows 路径规范化会在 test collection 前触发 `spawn EPERM`，重复同类命令不会提供新的验证证据。
+
+### 9.4 2026-12-24 CI 入口与临时兼容复验
+
+- 检查 `.github/workflows/ci.yml`：CI 只在推送到 `main` 或创建/更新目标为 `main` 的 Pull Request 时触发；当前 workflow 没有 `workflow_dispatch`。CI 使用 `ubuntu-latest`，Node 矩阵为 `22.19.0` 与 `24`，依次执行 frozen install、typecheck、Vitest、build 和 `npm pack --dry-run`。
+- 当前实验分支不是 `main`，且本轮没有 Push 或创建 PR。因此不能从现有 workflow 直接启动这次提交的 CI；没有把远端其他提交的状态冒充为本分支验证结果。
+- 为验证能否绕过 Windows 本地盘的 `net use` 查询限制，使用一次性 Node 进程内 shim，仅对 `child_process.exec('net use')` 返回空映射；没有改动项目源码、Vite/esbuild 依赖或持久化配置。
+- 首次尝试仍在 Vite 配置 bundle 阶段因 esbuild service `spawn EPERM` 失败；改用 `--configLoader runner --pool=threads --maxWorkers=1` 后，Vite 的 `vite:esbuild` TypeScript transform 仍因 esbuild service `spawn EPERM` 失败。两个尝试均未进入 test collection，断言执行数为 0，不构成测试通过。
+- 检查了 `src/mcp/events.ts` 的关键实现路径：Webhook callback 限定 HTTPS；DNS 解析结果全量校验并固定连接地址；TLS 仍按原 hostname 校验证书；不跟随重定向；挑战回显使用常量时间比较；事件消息与投递队列有容量上限；持久化采用临时文件后 rename。以上为源码审阅，不替代自动化测试或真实网络安全验证。
+- CUA 未发现正在运行的 Windows Terminal；PowerShell 7 应用条目存在，但获取应用实例超时。本轮没有通过桌面 UI 执行命令。
+- 本轮未修改 Vitest 配置、依赖或源码；未读取 OAuth 凭据值；未重载插件、重启 DSH、Push 或发布。插件清单和真实 ChatGPT webhook 仍待有授权的运行环境确认。
+
+**下一步：** 在普通 Windows PowerShell 终端运行 `pnpm test`（或由用户授权的 CI 运行环境执行）；获得只读 `plugin_manager.list_plugins` 权限后核实实际加载版本，再进行经过用户确认的 Events 端到端验收。
