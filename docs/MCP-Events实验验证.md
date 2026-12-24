@@ -238,3 +238,11 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - 新增两条回归测试：无待投递记录的过期订阅回收；无待投递记录的授权撤销订阅回收。`mcp-events.test.ts` 用例数由 14 增至 16，三个重点测试文件合计 34 个用例定义。
 - 验证：`pnpm run typecheck` 被 pnpm 全局 store operation lock 的 Windows Access Denied 阻止；直接执行项目本地 `tsc.cmd --noEmit` 和 `tsc.cmd -p tsconfig.client.json` 均退出码 0，`git diff --check` 通过。Vitest 本轮未执行，不能据此认定新增断言通过。
 - 本轮尚未提交；没有修改依赖、Vite/Vitest 配置或 OAuth 凭据，没有触碰 `.tmp-build/`，没有 Push、发布、部署或重载插件。
+
+### 9.6 Agent claim 与 GPT 发布竞态回归覆盖
+
+- 复核 `src/mcp/gpt-steering.ts`：`agent/inbox/inserted` 与 `agent/pre-step` 通过同一个 `pending` Map 共享发布 Promise；pre-step 在等待持久化结果之前，先从 `payload.messages` 移除旁路消息，避免下游 middleware 或本地模型看到它。
+- 新增一条可控 Promise 的回归测试：先触发 `inbox/inserted` 并挂起持久化，再模拟 Agent 已 claim 同一消息进入 `pre-step`；断言下游 `next()` 尚未执行时旁路消息已被过滤，且只发起一次发布；最后释放持久化 Promise，确认普通消息继续进入原模型步骤。
+- 资源读取隔离复核：`readInbox()` 已有不同 owner 的底层隔离测试；Streamable HTTP 端点已有同一 owner 的 `resources/read` 成功测试。本轮未发现底层跨 owner 测试缺失，不将其误记为漏洞；协议层跨身份拒绝响应仍可作为后续增强项。
+- 三个重点测试文件用例定义由 34 增至 35（`gpt-steering` 6、`mcp-events` 16、`oauth` 13）。这是测试定义数量，不代表断言已执行或通过；仍需在普通 Windows PowerShell 或 CI runner 执行 `pnpm test`。
+- 本轮只增加测试和验证记录，不改生产逻辑、依赖、配置或凭据；未触碰 `.tmp-build/`，未 Push、发布、部署或重载插件。

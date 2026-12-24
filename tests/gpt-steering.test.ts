@@ -64,6 +64,52 @@ describe('DSH to-gpt steering', () => {
     }
   })
 
+  it('shares the in-flight publication when the Agent claims the message before persistence completes', async () => {
+    const state = setup()
+    try {
+      let resolvePublication!: (result: { id: string; recipients: number }) => void
+      state.publishMessage.mockImplementation(() => new Promise((resolve) => {
+        resolvePublication = resolve
+      }))
+
+      const routed = makeMessage('ui-race', 'to-gpt inspect the active task')
+      const ordinary = makeMessage('ui-ordinary', 'continue local work')
+      const remove = vi.fn(() => true)
+      const inserted = state.handlers.get('agent/inbox/inserted')!
+      inserted({
+        agent: { session: { id: 'session-race' }, inbox: { remove } },
+        message: routed,
+      } as never)
+
+      const preStep = state.handlers.get('agent/pre-step')!
+      const payload = {
+        agent: { session: { id: 'session-race' }, inbox: { remove } },
+        messages: [routed, ordinary],
+      }
+      let nextCalled = false
+      const decisionPromise = preStep(payload as never, async () => {
+        nextCalled = true
+        return { kind: 'enter', messages: payload.messages, startsRequestSeries: true }
+      })
+
+      // The claimed batch is filtered before downstream middleware runs,
+      // while pre-step waits for the exact publication started by inserted.
+      expect(payload.messages).toEqual([ordinary])
+      expect(nextCalled).toBe(false)
+      expect(state.publishMessage).toHaveBeenCalledOnce()
+
+      resolvePublication({ id: 'gpt-msg-race', recipients: 1 })
+      const decision = await decisionPromise as { kind: string; messages?: TestMessage[] }
+      expect(decision.kind).toBe('enter')
+      expect(decision.messages).toEqual([ordinary])
+      expect(nextCalled).toBe(true)
+      await vi.waitFor(() => expect(remove).toHaveBeenCalledWith('ui-race'))
+      expect(state.publishMessage).toHaveBeenCalledOnce()
+    } finally {
+      state.dispose()
+    }
+  })
+
   it('removes to-gpt messages before the local model step but preserves ordinary and MCP messages', async () => {
     const state = setup()
     try {
