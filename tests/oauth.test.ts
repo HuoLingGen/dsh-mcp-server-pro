@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import type { AddressInfo } from 'node:net'
@@ -16,6 +16,7 @@ async function startOAuth(
   clientStorePath?: string,
   resolveCimdClient?: NonNullable<Parameters<typeof createOAuthServer>[0]['resolveCimdClient']>,
   issuerOverride?: string,
+  onGrantRevoked?: NonNullable<Parameters<typeof createOAuthServer>[0]['onGrantRevoked']>,
 ): Promise<{
   issuer: string
   resource: string
@@ -34,6 +35,7 @@ async function startOAuth(
     clientStorePath: registryPath,
     tokenStorePath: join(dirname(registryPath), 'oauth-tokens.json'),
     resolveCimdClient,
+    onGrantRevoked,
   })
   const server = createServer((request, response) => {
     void oauth.handle(request, response).then((handled) => {
@@ -253,7 +255,8 @@ describe('optional MCP OAuth 2.1 server', () => {
   })
 
   it('revokes every token in a grant family when a rotated refresh token is replayed', async () => {
-    const running = await startOAuth()
+    let revokedOwner: string | undefined
+    const running = await startOAuth(undefined, undefined, undefined, (owner) => { revokedOwner = owner })
     try {
       const redirectUri = 'http://127.0.0.1:43210/callback'
       const clientId = await registerClient(running.issuer, redirectUri, ['authorization_code', 'refresh_token'])
@@ -303,9 +306,142 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(running.oauth.validateAccessToken(original.access_token)).toBe(false)
       expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(false)
       expect(running.oauth.isAccessTokenPrincipalActive(principal!)).toBe(false)
+      expect(revokedOwner).toBe(principal)
       expect((await refresh(rotated.refresh_token)).status).toBe(400)
+
+      const persisted = JSON.parse(readFileSync(join(dirname(running.clientStorePath), 'oauth-tokens.json'), 'utf8')) as {
+        version: number
+        accessTokens: unknown[]
+        refreshTokens: unknown[]
+        consumedRefreshTokens: [string, unknown][]
+        revokedGrants: unknown[]
+      }
+      expect(persisted.version).toBe(2)
+      expect(persisted.accessTokens).toHaveLength(0)
+      expect(persisted.refreshTokens).toHaveLength(0)
+      expect(persisted.consumedRefreshTokens).toHaveLength(1)
+      expect(persisted.revokedGrants).toHaveLength(1)
+      expect(JSON.stringify(persisted)).not.toContain(original.refresh_token)
     } finally {
       await running.close()
+    }
+  })
+
+  it('serializes concurrent refresh attempts and revokes the family after a replay race', async () => {
+    const running = await startOAuth()
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+      const verifier = randomBytes(32).toString('base64url')
+      const authorization = await authorize({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, verifier })
+      const issued = await exchange({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, code: authorization.code, verifier })
+      expect(issued.status).toBe(200)
+      const original = await issued.json() as { access_token: string; refresh_token: string }
+      const principal = running.oauth.getAccessTokenPrincipal(original.access_token)!
+      const refresh = () => fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: original.refresh_token, resource: running.resource }),
+      })
+
+      const responses = await Promise.all([refresh(), refresh()])
+      expect(responses.map((response) => response.status).sort()).toEqual([200, 400])
+      const successful = responses.find((response) => response.status === 200)!
+      const rotated = await successful.json() as { access_token: string; refresh_token: string }
+      expect(running.oauth.validateAccessToken(original.access_token)).toBe(false)
+      expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(false)
+      expect(running.oauth.isAccessTokenPrincipalActive(principal)).toBe(false)
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('restores consumed-token fingerprints and revoked grants after restart', async () => {
+    const first = await startOAuth()
+    const redirectUri = 'http://127.0.0.1:43210/callback'
+    const clientId = await registerClient(first.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+    const verifier = randomBytes(32).toString('base64url')
+    const authorization = await authorize({ issuer: first.issuer, resource: first.resource, clientId, redirectUri, verifier })
+    const issued = await exchange({ issuer: first.issuer, resource: first.resource, clientId, redirectUri, code: authorization.code, verifier })
+    expect(issued.status).toBe(200)
+    const original = await issued.json() as { access_token: string; refresh_token: string }
+    const principal = first.oauth.getAccessTokenPrincipal(original.access_token)!
+    const rotatedResponse = await fetch(`${first.issuer}/oauth/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: original.refresh_token, resource: first.resource }),
+    })
+    expect(rotatedResponse.status).toBe(200)
+    const rotated = await rotatedResponse.json() as { access_token: string }
+    const registry = first.clientStorePath
+    const stableIssuer = first.issuer
+    await first.close()
+
+    const restarted = await startOAuth(registry, undefined, stableIssuer)
+    try {
+      await restarted.oauth.prepare()
+      expect(restarted.oauth.validateAccessToken(original.access_token)).toBe(true)
+      const replay = await fetch(`${restarted.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: original.refresh_token, resource: restarted.resource }),
+      })
+      expect(replay.status).toBe(400)
+      expect(restarted.oauth.validateAccessToken(original.access_token)).toBe(false)
+      expect(restarted.oauth.validateAccessToken(rotated.access_token)).toBe(false)
+      expect(restarted.oauth.isAccessTokenPrincipalActive(principal)).toBe(false)
+    } finally {
+      await restarted.close()
+    }
+  })
+
+  it('migrates legacy v1 client-wide tokens before granting per-authorization identity', async () => {
+    const first = await startOAuth()
+    const redirectUri = 'http://127.0.0.1:43210/callback'
+    const clientId = await registerClient(first.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+    const registry = first.clientStorePath
+    const stableIssuer = first.issuer
+    const resource = first.resource
+    const legacyAccessToken = randomBytes(32).toString('base64url')
+    const legacyRefreshToken = randomBytes(32).toString('base64url')
+    await first.close()
+    writeFileSync(join(dirname(registry), 'oauth-tokens.json'), JSON.stringify({
+      version: 1,
+      issuer: stableIssuer,
+      resource,
+      accessTokens: [[legacyAccessToken, { clientId, resource, expiresAt: Date.now() + 60 * 60_000 }]],
+      refreshTokens: [[legacyRefreshToken, { clientId, resource, expiresAt: Date.now() + 30 * 24 * 60 * 60_000 }]],
+    }))
+
+    const revokedOwners: string[] = []
+    const restarted = await startOAuth(registry, undefined, stableIssuer, (owner) => { revokedOwners.push(owner) })
+    try {
+      await restarted.oauth.prepare()
+      const legacyPrincipal = restarted.oauth.getAccessTokenPrincipal(legacyAccessToken)!
+      expect(legacyPrincipal).toMatch(/^oauth:[a-f0-9]{64}$/)
+      const rotatedResponse = await fetch(`${restarted.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: legacyRefreshToken, resource }),
+      })
+      expect(rotatedResponse.status).toBe(200)
+      const rotated = await rotatedResponse.json() as { access_token: string; refresh_token: string }
+      const principal = restarted.oauth.getAccessTokenPrincipal(rotated.access_token)!
+      expect(principal).toMatch(/^oauth-grant:[a-f0-9]{64}$/)
+      expect(restarted.oauth.validateAccessToken(legacyAccessToken)).toBe(false)
+      expect(restarted.oauth.isAccessTokenPrincipalActive(legacyPrincipal)).toBe(false)
+      expect(revokedOwners).toContain(legacyPrincipal)
+
+      const replay = await fetch(`${restarted.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: legacyRefreshToken, resource }),
+      })
+      expect(replay.status).toBe(400)
+      expect(restarted.oauth.validateAccessToken(rotated.access_token)).toBe(false)
+      expect(restarted.oauth.isAccessTokenPrincipalActive(principal)).toBe(false)
+    } finally {
+      await restarted.close()
     }
   })
 

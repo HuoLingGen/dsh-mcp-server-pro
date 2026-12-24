@@ -682,6 +682,24 @@ export class GptEvents {
     })
   }
 
+  /** Synchronously remove every subscription and queued message for a revoked OAuth owner. */
+  async revokeOwner(owner: string): Promise<void> {
+    await this.ensureReady()
+    await this.mutate(() => {
+      const revokedIds = new Set(this.store.subscriptions
+        .filter((subscription) => subscription.owner === owner)
+        .map((subscription) => subscription.id))
+      if (revokedIds.size === 0) return
+      this.store.subscriptions = this.store.subscriptions.filter((subscription) => !revokedIds.has(subscription.id))
+      this.store.deliveries = this.store.deliveries.filter((delivery) => !revokedIds.has(delivery.subscriptionId))
+      this.store.messages = this.store.messages.map((message) => ({
+        ...message,
+        audience: message.audience.filter((subscriptionId) => !revokedIds.has(subscriptionId)),
+      }))
+      this.pruneMessages()
+    })
+  }
+
   private ownerIsActive(owner: string): boolean {
     try { return this.isOwnerActive(owner) } catch (error) {
       this.onError('subscription owner validation failed', error)

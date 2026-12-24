@@ -281,10 +281,12 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 
 - 生产实现提交：`8f64d6e`（`清理已失效订阅的孤儿消息`）；回归测试提交：`1b08d6f`（`补充Events取消订阅消息清理测试`）。测试与实现分开提交，便于审查。
 - `tsc.cmd --noEmit` 通过；`tsc.cmd -p tsconfig.client.json` 通过；`node tools/check-docs.mjs` 通过（56 tools，version 0.63.4）；`git diff --check` 通过。
-- 当前三个重点测试文件定义 37 个用例：`gpt-steering` 6 个、`mcp-events` 18 个、`oauth` 13 个。用例数量不代表测试执行或通过。
+- 当前三个重点测试文件定义 42 个用例：`gpt-steering` 6 个、`mcp-events` 19 个、`oauth` 17 个。用例数量不代表测试执行或通过。
 - Vitest 仍需在普通 Windows PowerShell 或 CI runner 执行；当前 DSH 沙箱已知 Vite/esbuild 子进程 `spawn EPERM`，本轮没有重复运行。
 
 ### 9.12 Refresh Token 授权族撤销设计复核
+
+> 历史设计审查记录；其“尚未实现”的结论已由 9.13 的后续实现部分取代。9.13 记录的是静态检查证据，不代表 Vitest 已通过。
 
 - 只读复核 `src/mcp/oauth.ts`：`PersistedOAuthTokens` 当前为 version 1，只持久化活动 access token 和 refresh token；刷新轮换在内存中删除旧 refresh token，再创建同一 `grantId` 的新 access/refresh token。持久化通过共享 `persistTail` 串行执行临时文件写入与 rename，但快照在排入队列前已经从当前 Map 生成。
 - 旧 refresh token 重放目前无法区分“已消费 token”与“从未存在的随机 token”：二者都会因 `refreshTokens.get()` 返回 `undefined` 而得到 `invalid_grant`。当前数据结构没有已消费 token 指纹、grant 关联或 revoked grant tombstone。
@@ -295,3 +297,16 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - 兼容策略：继续读取现有 version 1 token store；新字段采用可选兼容读取或明确升级版本，并在加载时校验结构、容量和过期时间。历史上已轮换且没有指纹记录的旧 token 无法追溯性检测重放，不应伪造其历史状态；升级后发生的轮换才开始积累指纹。
 - 必须补充的测试矩阵：正常轮换保留 principal；旧 token 重放撤销新 access/refresh token；重放后 principal 立即失效；Events subscription/delivery/message audience 被清理；独立 grant 不受影响；重启后 revoked 状态和已消费指纹仍有效；并发双刷新最多一个成功且重放触发撤销；持久化失败不泄露成功响应、不复活 grant；过期/容量裁剪不会误删活动 grant 的必要指纹。
 - 当前结论：这是设计与测试要求，不是已实现能力。本轮没有修改 OAuth 生产代码、测试或 token store 格式；没有读取任何 token/secret 值，没有执行授权或 revoke 请求。
+
+### 9.13 OAuth 授权族撤销与 Refresh Token 重放检测实现
+
+- `src/mcp/oauth.ts` 已升级 token store 写入格式为 version 2，并继续兼容读取 version 1。version 2 增加已消费 refresh token 指纹和 revoked grant tombstone；指纹使用 SHA-256，原因是 refresh token 为 256-bit 随机值，未发现可安全复用且跨重启稳定的独立 pepper。持久化不保存已消费 refresh token 原文。
+- version 1 中没有 grantId 的旧 refresh token 首次轮换时，会迁移为新的 per-grant principal；同一 client/resource 下无法区分的旧版 client-wide access/refresh tokens 会一并退役，并触发旧 `oauth:` owner 清理，避免旧身份在新 grant 迁移后继续保持活跃。持久化失败时会恢复本次迁移前的旧 token 集合。
+- refresh token 轮换时，在同一 token mutation 队列内记录旧 token 指纹、保留 grantId 并签发新 access/refresh token。指纹有效期与新 refresh token 的滚动有效期一致；过期指纹和 tombstone 由 cleanup 回收。达到 10,000 条未过期指纹上限时拒绝继续轮换（503），不静默丢弃仍有效的重放证据。
+- `withTokenMutation()` 串行化授权码兑换与 refresh 请求。`persistTokens()` 改为在持久化队列轮到当前写入时生成快照，避免提前生成的旧快照覆盖后续撤销/轮换状态。
+- 新增 `revokeGrantId()` / `OAuthServer.revokeAccessTokenGrant()` 内部撤销原语：按 grant 删除全部 access/refresh token，先持久化 revoked 状态，再调用 `onGrantRevoked`。旧 refresh token 指纹再次出现时触发同一授权族撤销；普通未知 token 仍只返回 `invalid_grant`。
+- `src/mcp/events.ts` 新增 `revokeOwner()`：在 Events 持久化 mutation 队列中同步删除该 owner 的全部订阅、delivery，并从消息 audience 中移除对应订阅 ID，再执行孤儿消息清理。`src/index.ts` 将 OAuth grant 撤销回调接入该方法。
+- 回归测试新增：旧 refresh token 重放后同一 grant 的 access/refresh token 和 principal 失效；token store version 2 保存指纹而非旧 token 原文；并发双刷新最多一个成功，另一个重放导致授权族撤销；重启后恢复指纹并继续检测重放；Events owner 撤销后订阅、delivery 和消息正文同步清空。
+- 当前重点测试定义 42 个：`gpt-steering` 6、`mcp-events` 19、`oauth` 17。`node node_modules/typescript/bin/tsc --noEmit`、`node node_modules/typescript/bin/tsc -p tsconfig.client.json`、`git diff --check` 均通过。Vitest 未执行：已知 DSH 沙箱中 Vite/esbuild 子进程 `spawn EPERM`，本轮没有重复撞击该环境边界。
+- 尚未实现公开 `/oauth/revoke` endpoint；`revokeAccessTokenGrant()` 目前是内部 API。持久化失败时撤销会在当前进程内保持 fail-closed 并返回失败，但若磁盘写入失败后进程又在成功落盘前异常退出，旧 token store 仍可能包含先前的活动 token；跨崩溃的失败关闭/恢复协议仍需设计和测试，不能宣称已解决。
+- 本轮没有执行真实 OAuth 授权、真实 webhook、插件重载、远端部署或发布；没有读取任何凭据。当前代码改动尚待运行时测试验证。

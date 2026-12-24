@@ -222,6 +222,7 @@ export function apply(ctx: Context, config: unknown): void {
     }
   }
 
+  let gptEvents!: GptEvents
   const oauth = createOAuthServer({
     getConfig,
     getOperatorPassword: () => effectiveOAuthAdminPassword().token,
@@ -229,6 +230,7 @@ export function apply(ctx: Context, config: unknown): void {
       '[dsh-mcp-server-pro] OAuth client registry persistence warning: %s',
       error instanceof Error ? error.message : String(error),
     ),
+    onGrantRevoked: async (owner) => await gptEvents.revokeOwner(owner),
   })
 
   // One push surface per plugin instance. The driver arms settlement watchers
@@ -236,7 +238,7 @@ export function apply(ctx: Context, config: unknown): void {
   // before either: the driver needs the gating call at prompt time, and the
   // handler attaches its notifier here, once.
   const pushes = new EndpointPushes()
-  const gptEvents = new GptEvents({
+  gptEvents = new GptEvents({
     onInboxUpdated: (uri) => pushes.resourceUpdatedNow(uri),
     prepareOwnerValidation: () => oauth.prepare(),
     isOwnerActive: (owner) => owner.startsWith('oauth-grant:') || owner.startsWith('oauth:') || owner.startsWith('oauth-token:')

@@ -249,6 +249,32 @@ describe('MCP Events GPT inbox', () => {
     expect(persisted.subscriptions).toHaveLength(0)
   })
 
+  it('synchronously removes all subscriptions and message bodies for a revoked owner', async () => {
+    const post = async (_url: string, _headers: Record<string, string>, body: string) => {
+      const payload = JSON.parse(body) as Record<string, unknown>
+      if (payload.type === 'verification') return { status: 200, body: JSON.stringify({ challenge: payload.challenge }) }
+      return { status: 202, body: '' }
+    }
+    const events = new GptEvents({ storePath, post })
+    const subscription = await events.subscribe(owner, {
+      name: GPT_MESSAGE_EVENT,
+      arguments: {},
+      delivery: { mode: 'webhook', url: 'https://receiver.example.test/revoke-owner', secret },
+    })
+    const published = await events.publishMessage('revoke this owner and erase its orphaned inbox')
+    expect((await events.readInbox(owner, subscription.id, published.id)).messages).toHaveLength(1)
+
+    await events.revokeOwner(owner)
+
+    expect((await events.readInbox(owner, subscription.id, published.id)).messages).toHaveLength(0)
+    const persisted = JSON.parse(await readFile(storePath, 'utf8')) as {
+      messages: unknown[]; subscriptions: unknown[]; deliveries: unknown[]
+    }
+    expect(persisted.subscriptions).toHaveLength(0)
+    expect(persisted.deliveries).toHaveLength(0)
+    expect(persisted.messages).toHaveLength(0)
+  })
+
   it('rejects insecure callback URLs and malformed signing secrets before network access', async () => {
     const post = vi.fn()
     const events = new GptEvents({ storePath, post })
@@ -398,6 +424,7 @@ describe('MCP Events GPT inbox', () => {
         ? firstPrincipal
         : token === secondToken ? secondPrincipal : undefined,
       isAccessTokenPrincipalActive: (principal: string) => principal === firstPrincipal || principal === secondPrincipal,
+      revokeAccessTokenGrant: async () => true,
       challenge: () => 'Bearer realm="oauth-test"',
       paths: [],
     }

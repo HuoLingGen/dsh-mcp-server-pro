@@ -62,12 +62,30 @@ interface RefreshToken {
   readonly expiresAt: number
 }
 
+interface ConsumedRefreshToken {
+  readonly clientId: string
+  readonly grantId: string
+  readonly resource: string
+  readonly expiresAt: number
+  /** The pre-grantId token store used a client-wide owner; retire it on migration/replay. */
+  readonly legacyClientId?: boolean
+}
+
+interface RevokedGrant {
+  readonly clientId: string
+  readonly resource: string
+  readonly expiresAt: number
+  readonly legacyClientId?: boolean
+}
+
 interface PersistedOAuthTokens {
-  readonly version: 1
+  readonly version: 2
   readonly issuer: string
   readonly resource: string
   readonly accessTokens: readonly (readonly [string, AccessToken])[]
   readonly refreshTokens: readonly (readonly [string, RefreshToken])[]
+  readonly consumedRefreshTokens: readonly (readonly [string, ConsumedRefreshToken])[]
+  readonly revokedGrants: readonly (readonly [string, RevokedGrant])[]
 }
 
 interface LoginFailures {
@@ -92,6 +110,8 @@ export interface OAuthServer {
   getAccessTokenPrincipal(token: string | undefined): string | undefined
   /** Recheck a subscription principal against currently valid access tokens. */
   isAccessTokenPrincipalActive(principal: string): boolean
+  /** Revoke every token belonging to one grant and synchronously retire its event owner. */
+  revokeAccessTokenGrant(principal: string): Promise<boolean>
   /** The RFC 9728 metadata URL advertised in a 401 challenge. */
   challenge(): string
   /** Extra exact paths that must be mounted beside the MCP endpoint. */
@@ -100,6 +120,20 @@ export interface OAuthServer {
 
 function randomId(bytes = 32): string {
   return randomBytes(bytes).toString('base64url')
+}
+
+function oauthGrantPrincipal(grantId: string): string {
+  return `oauth-grant:${createHash('sha256').update(`oauth-grant:${grantId}`).digest('hex')}`
+}
+
+function oauthLegacyPrincipal(clientId: string): string {
+  return `oauth:${createHash('sha256').update(`oauth:${clientId}`).digest('hex')}`
+}
+
+function refreshTokenFingerprint(token: string): string {
+  // Refresh tokens are 256-bit random values, so an unkeyed SHA-256 digest
+  // does not expose a practical offline guessing oracle and survives restarts.
+  return createHash('sha256').update(token).digest('hex')
 }
 
 function sameSecret(expected: string, presented: string): boolean {
@@ -232,6 +266,10 @@ const CIMD_NEGATIVE_CACHE_TTL_MS = 60_000
 const MAX_CIMD_CACHE_ENTRIES = 4_096
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000
 const MAX_REFRESH_TOKENS = 2_000
+// Keep every live consumed-token fingerprint; silently evicting one would
+// disable replay detection for a still-valid authorization grant.
+const MAX_CONSUMED_REFRESH_TOKENS = 10_000
+const MAX_REVOKED_GRANTS = 10_000
 
 const blockedCimdAddresses = new BlockList()
 const blockedMappedCimdAddresses = new BlockList()
@@ -515,6 +553,8 @@ export function createOAuthServer(input: {
   /** Override the DSH_HOME token registry path in tests or embedded hosts. */
   readonly tokenStorePath?: string
   readonly onPersistenceError?: (error: unknown) => void
+  /** Called after a grant revocation is durably persisted. */
+  readonly onGrantRevoked?: (principal: string) => Promise<void> | void
   /** Override CIMD resolution in tests or embedded hosts. */
   readonly resolveCimdClient?: CimdClientResolver
 }): OAuthServer {
@@ -525,11 +565,21 @@ export function createOAuthServer(input: {
   const codes = new Map<string, AuthorizationCode>()
   const accessTokens = new Map<string, AccessToken>()
   const refreshTokens = new Map<string, RefreshToken>()
+  const consumedRefreshTokens = new Map<string, ConsumedRefreshToken>()
+  const revokedGrants = new Map<string, RevokedGrant>()
   const loginFailures = new Map<string, LoginFailures>()
   const registrationAttempts = new Map<string, LoginFailures>()
   let lastIdentity = ''
   let wasEnabled = false
   let persistTail: Promise<void> = Promise.resolve()
+  let tokenMutationTail: Promise<void> = Promise.resolve()
+  const withTokenMutation = async <T>(operation: () => Promise<T>): Promise<T> => {
+    const previous = tokenMutationTail
+    let release!: () => void
+    tokenMutationTail = new Promise<void>((resolve) => { release = resolve })
+    await previous
+    try { return await operation() } finally { release() }
+  }
   let tokensReady: Promise<void> | undefined
   let tokensNeedPersistence = false
 
@@ -607,13 +657,50 @@ export function createOAuthServer(input: {
         if (typeof parsed !== 'object' || parsed === null) throw new Error('OAuth token registry has an invalid shape')
         const value = parsed as Record<string, unknown>
         const current = identity()
-        if (!current.enabled || value.version !== 1 || value.issuer !== current.issuer || value.resource !== current.resource
+        if (!current.enabled || (value.version !== 1 && value.version !== 2)
+          || value.issuer !== current.issuer || value.resource !== current.resource
           || !Array.isArray(value.accessTokens) || !Array.isArray(value.refreshTokens)) return
+        if (value.version === 2) {
+          if (Array.isArray(value.consumedRefreshTokens)) {
+            for (const entry of value.consumedRefreshTokens) {
+              if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
+                || !/^[a-f0-9]{64}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) continue
+              const token = entry[1] as Record<string, unknown>
+              if (typeof token.clientId === 'string' && typeof token.grantId === 'string'
+                && token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()) {
+                consumedRefreshTokens.set(entry[0], {
+                  clientId: token.clientId,
+                  grantId: token.grantId,
+                  resource: current.resource,
+                  expiresAt: token.expiresAt,
+                  ...(token.legacyClientId === true ? { legacyClientId: true } : {}),
+                })
+              }
+            }
+          }
+          if (Array.isArray(value.revokedGrants)) {
+            for (const entry of value.revokedGrants) {
+              if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
+                || typeof entry[1] !== 'object' || entry[1] === null) continue
+              const grant = entry[1] as Record<string, unknown>
+              if (typeof grant.clientId === 'string' && grant.resource === current.resource
+                && typeof grant.expiresAt === 'number' && grant.expiresAt > Date.now()) {
+                revokedGrants.set(entry[0], {
+                  clientId: grant.clientId,
+                  resource: current.resource,
+                  expiresAt: grant.expiresAt,
+                  ...(grant.legacyClientId === true ? { legacyClientId: true } : {}),
+                })
+              }
+            }
+          }
+        }
         for (const entry of value.accessTokens) {
           if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
             || !/^[A-Za-z0-9_-]{40,}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) continue
           const token = entry[1] as Record<string, unknown>
-          if (token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()) {
+          if (token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()
+            && (typeof token.grantId !== 'string' || !revokedGrants.has(token.grantId))) {
             accessTokens.set(entry[0], {
               resource: current.resource,
               expiresAt: token.expiresAt,
@@ -627,7 +714,8 @@ export function createOAuthServer(input: {
             || !/^[A-Za-z0-9_-]{40,}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) continue
           const token = entry[1] as Record<string, unknown>
           if (typeof token.clientId === 'string' && clients.has(token.clientId)
-            && token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()) {
+            && token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()
+            && (typeof token.grantId !== 'string' || !revokedGrants.has(token.grantId))) {
             refreshTokens.set(entry[0], {
               clientId: token.clientId,
               ...(typeof token.grantId === 'string' ? { grantId: token.grantId } : {}),
@@ -644,15 +732,19 @@ export function createOAuthServer(input: {
   }
 
   const persistTokens = (): Promise<void> => {
-    const current = identity()
-    const snapshot: PersistedOAuthTokens = {
-      version: 1,
-      issuer: current.issuer,
-      resource: current.resource,
-      accessTokens: [...accessTokens.entries()],
-      refreshTokens: [...refreshTokens.entries()],
-    }
     const next = persistTail.then(async () => {
+      // Capture state only after this write reaches the head of the queue. A
+      // snapshot made before queueing can otherwise overwrite a newer revoke.
+      const current = identity()
+      const snapshot: PersistedOAuthTokens = {
+        version: 2,
+        issuer: current.issuer,
+        resource: current.resource,
+        accessTokens: [...accessTokens.entries()],
+        refreshTokens: [...refreshTokens.entries()],
+        consumedRefreshTokens: [...consumedRefreshTokens.entries()],
+        revokedGrants: [...revokedGrants.entries()],
+      }
       const directory = dirname(tokenStoreFile)
       await mkdir(directory, { recursive: true, mode: 0o700 })
       try {
@@ -674,6 +766,61 @@ export function createOAuthServer(input: {
     return next
   }
 
+  const revokeGrantId = async (grantId: string, details: { clientId: string; resource: string; expiresAt: number; legacyClientId?: boolean }): Promise<boolean> => {
+    const now = Date.now()
+    if (revokedGrants.has(grantId)) {
+      try {
+        await persistTokens()
+        await input.onGrantRevoked?.(oauthGrantPrincipal(grantId))
+        if (details.legacyClientId) await input.onGrantRevoked?.(oauthLegacyPrincipal(details.clientId))
+        return true
+      } catch (error) {
+        input.onPersistenceError?.(error)
+        return false
+      }
+    }
+    cleanup(now)
+    while (revokedGrants.size >= MAX_REVOKED_GRANTS) {
+      // Revoked grants have already had every access/refresh token removed and
+      // persisted. Their tombstones can be compacted without reviving a token.
+      const oldest = revokedGrants.keys().next().value as string | undefined
+      if (oldest === undefined) break
+      revokedGrants.delete(oldest)
+    }
+    revokedGrants.set(grantId, {
+      clientId: details.clientId,
+      resource: details.resource,
+      expiresAt: Math.max(details.expiresAt, now + REFRESH_TOKEN_TTL_MS),
+      ...(details.legacyClientId ? { legacyClientId: true } : {}),
+    })
+    for (const [token, entry] of accessTokens) {
+      if (entry.grantId === grantId || (details.legacyClientId && entry.grantId === undefined
+        && entry.clientId === details.clientId && entry.resource === details.resource)) accessTokens.delete(token)
+    }
+    for (const [token, entry] of refreshTokens) {
+      if (entry.grantId === grantId || (details.legacyClientId && entry.grantId === undefined
+        && entry.clientId === details.clientId && entry.resource === details.resource)) refreshTokens.delete(token)
+    }
+    try {
+      await persistTokens()
+    } catch (error) {
+      // Keep the process fail-closed even if durable storage is temporarily unavailable.
+      input.onPersistenceError?.(error)
+      return false
+    }
+    try { await input.onGrantRevoked?.(oauthGrantPrincipal(grantId)) } catch (error) {
+      input.onPersistenceError?.(error)
+      return false
+    }
+    if (details.legacyClientId) {
+      try { await input.onGrantRevoked?.(oauthLegacyPrincipal(details.clientId)) } catch (error) {
+        input.onPersistenceError?.(error)
+        return false
+      }
+    }
+    return true
+  }
+
   const identity = (): { enabled: boolean; issuer: string; resource: string } => {
     const config = input.getConfig()
     const rawIssuer = config.oauth.issuer.replace(/\/$/, '')
@@ -692,6 +839,8 @@ export function createOAuthServer(input: {
       codes.clear()
       accessTokens.clear()
       refreshTokens.clear()
+      consumedRefreshTokens.clear()
+      revokedGrants.clear()
       loginFailures.clear()
       tokensNeedPersistence = true
     }
@@ -746,6 +895,8 @@ export function createOAuthServer(input: {
     for (const [key, value] of codes) if (value.expiresAt <= now) codes.delete(key)
     for (const [key, value] of accessTokens) if (value.expiresAt <= now) accessTokens.delete(key)
     for (const [key, value] of refreshTokens) if (value.expiresAt <= now) refreshTokens.delete(key)
+    for (const [key, value] of consumedRefreshTokens) if (value.expiresAt <= now) consumedRefreshTokens.delete(key)
+    for (const [key, value] of revokedGrants) if (value.expiresAt <= now) revokedGrants.delete(key)
     for (const [key, value] of loginFailures) {
       if (now - value.startedAt >= LOGIN_WINDOW_MS) loginFailures.delete(key)
     }
@@ -966,16 +1117,33 @@ export function createOAuthServer(input: {
     const client = await resolveClient(clientId)
     if (client === undefined) return json(response, 400, { error: 'invalid_client' })
 
+    return withTokenMutation(async () => {
     if (grantType === 'refresh_token') {
       const presentedRefreshToken = form.get('refresh_token') ?? ''
+      const now = Date.now()
+      cleanup(now)
+      const fingerprint = refreshTokenFingerprint(presentedRefreshToken)
       const saved = refreshTokens.get(presentedRefreshToken)
-      if (!client.grantTypes.includes('refresh_token') || saved === undefined
-        || saved.expiresAt <= Date.now() || saved.clientId !== clientId
-        || saved.resource !== resource || form.get('resource') !== resource) {
+      if (!client.grantTypes.includes('refresh_token') || form.get('resource') !== resource) {
         return json(response, 400, { error: 'invalid_grant' })
       }
+      if (saved === undefined) {
+        const consumed = consumedRefreshTokens.get(fingerprint)
+        if (consumed !== undefined && consumed.expiresAt > now
+          && consumed.clientId === clientId && consumed.resource === resource) {
+          const revoked = await revokeGrantId(consumed.grantId, consumed)
+          return json(response, revoked ? 400 : 503, { error: revoked ? 'invalid_grant' : 'temporarily_unavailable' })
+        }
+        return json(response, 400, { error: 'invalid_grant' })
+      }
+      if (saved.expiresAt <= now || saved.clientId !== clientId || saved.resource !== resource
+        || (saved.grantId !== undefined && revokedGrants.has(saved.grantId))) {
+        return json(response, 400, { error: 'invalid_grant' })
+      }
+      if (consumedRefreshTokens.size >= MAX_CONSUMED_REFRESH_TOKENS && !consumedRefreshTokens.has(fingerprint)) {
+        return json(response, 503, { error: 'temporarily_unavailable' })
+      }
       refreshTokens.delete(presentedRefreshToken)
-      const now = Date.now()
       cleanup(now)
       const accessToken = randomId()
       const nextRefreshToken = randomId()
@@ -983,6 +1151,35 @@ export function createOAuthServer(input: {
       // issued before grant IDs existed are not eligible for Events identity;
       // the newly issued token receives a stable per-grant principal.
       const grantId = saved.grantId ?? randomId()
+      const legacyClientId = saved.grantId === undefined
+      const legacyAccessTokens: [string, AccessToken][] = []
+      const legacyRefreshTokens: [string, RefreshToken][] = []
+      if (legacyClientId) {
+        // The v1 store did not associate access tokens with individual grants.
+        // Retire that client-wide legacy identity instead of guessing which
+        // old access tokens belong to this refresh grant.
+        for (const [token, entry] of accessTokens) {
+          if (entry.grantId === undefined && entry.clientId === clientId && entry.resource === resource) {
+            legacyAccessTokens.push([token, entry])
+            accessTokens.delete(token)
+          }
+        }
+        for (const [token, entry] of refreshTokens) {
+          if (entry.grantId === undefined && entry.clientId === clientId && entry.resource === resource) {
+            legacyRefreshTokens.push([token, entry])
+            refreshTokens.delete(token)
+          }
+        }
+      }
+      consumedRefreshTokens.set(fingerprint, {
+        clientId,
+        grantId,
+        resource,
+        // Match the replacement token's rolling expiry so replay remains
+        // detectable for the entire lifetime of the current grant family.
+        expiresAt: now + REFRESH_TOKEN_TTL_MS,
+        ...(legacyClientId ? { legacyClientId: true } : {}),
+      })
       accessTokens.set(accessToken, {
         resource,
         expiresAt: now + ACCESS_TOKEN_TTL_MS,
@@ -1001,9 +1198,15 @@ export function createOAuthServer(input: {
       } catch (error) {
         accessTokens.delete(accessToken)
         refreshTokens.delete(nextRefreshToken)
+        consumedRefreshTokens.delete(fingerprint)
         refreshTokens.set(presentedRefreshToken, saved)
+        for (const [token, entry] of legacyAccessTokens) accessTokens.set(token, entry)
+        for (const [token, entry] of legacyRefreshTokens) refreshTokens.set(token, entry)
         input.onPersistenceError?.(error)
         return json(response, 503, { error: 'temporarily_unavailable' })
+      }
+      if (legacyClientId) {
+        try { await input.onGrantRevoked?.(oauthLegacyPrincipal(clientId)) } catch (error) { input.onPersistenceError?.(error) }
       }
       return json(response, 200, {
         access_token: accessToken,
@@ -1060,6 +1263,7 @@ export function createOAuthServer(input: {
       return json(response, 503, { error: 'temporarily_unavailable' })
     }
     json(response, 200, tokenResponse)
+    })
   }
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<boolean> => {
     // Load persisted bearer state before the MCP request guard validates a token.
@@ -1171,6 +1375,36 @@ export function createOAuthServer(input: {
       }
       return false
     },
+    revokeAccessTokenGrant: async (principal) => withTokenMutation(async () => {
+      if (!principal.startsWith('oauth-grant:')) return false
+      for (const [grantId, details] of revokedGrants) {
+        if (oauthGrantPrincipal(grantId) === principal) return revokeGrantId(grantId, details)
+      }
+      let target: { grantId: string; clientId: string; resource: string; expiresAt: number } | undefined
+      for (const entry of accessTokens.values()) {
+        if (entry.grantId !== undefined && entry.clientId !== undefined && oauthGrantPrincipal(entry.grantId) === principal) {
+          target = { grantId: entry.grantId, clientId: entry.clientId, resource: entry.resource, expiresAt: entry.expiresAt }
+          break
+        }
+      }
+      if (target === undefined) {
+        for (const entry of refreshTokens.values()) {
+          if (entry.grantId !== undefined && oauthGrantPrincipal(entry.grantId) === principal) {
+            target = { grantId: entry.grantId, clientId: entry.clientId, resource: entry.resource, expiresAt: entry.expiresAt }
+            break
+          }
+        }
+      }
+      if (target === undefined) {
+        for (const entry of consumedRefreshTokens.values()) {
+          if (oauthGrantPrincipal(entry.grantId) === principal) {
+            target = { grantId: entry.grantId, clientId: entry.clientId, resource: entry.resource, expiresAt: entry.expiresAt }
+            break
+          }
+        }
+      }
+      return target === undefined ? false : revokeGrantId(target.grantId, target)
+    }),
     challenge: () => {
       const current = syncState()
       if (!current.enabled) return 'Bearer realm="dsh-mcp-server-pro"'
