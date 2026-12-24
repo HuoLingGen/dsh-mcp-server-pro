@@ -131,6 +131,33 @@ describe('MCP Events GPT inbox', () => {
     expect((await events.readInbox(otherOwner, other.id, published.id)).messages).toHaveLength(1)
   })
 
+  it('removes inbox bodies that become orphaned after unsubscribe', async () => {
+    const calls: string[] = []
+    const post = async (_url: string, _headers: Record<string, string>, body: string) => {
+      const payload = JSON.parse(body) as Record<string, unknown>
+      if (payload.type === 'verification') return { status: 200, body: JSON.stringify({ challenge: payload.challenge }) }
+      calls.push(String(payload.eventId))
+      return { status: 200, body: '' }
+    }
+    const events = new GptEvents({ storePath, post })
+    const params = {
+      name: GPT_MESSAGE_EVENT,
+      arguments: {},
+      delivery: { mode: 'webhook', url: 'https://receiver.example.test/orphan-cleanup', secret },
+    }
+    const subscription = await events.subscribe(owner, params)
+    const published = await events.publishMessage('仅供即将取消的订阅读取')
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+
+    expect((await events.readInbox(owner, subscription.id, published.id)).messages).toHaveLength(1)
+    await events.unsubscribe(owner, { name: params.name, arguments: {}, delivery: { mode: 'webhook', url: params.delivery.url } })
+
+    const persisted = JSON.parse(await readFile(storePath, 'utf8')) as { messages: unknown[]; subscriptions: unknown[]; deliveries: unknown[] }
+    expect(persisted.subscriptions).toHaveLength(0)
+    expect(persisted.deliveries).toHaveLength(0)
+    expect(persisted.messages).toHaveLength(0)
+  })
+
   it('signs the secret-rotation grace window with both the new and previous keys', async () => {
     const previousSecret = secret
     const nextSecret = `whsec_${randomBytes(32).toString('base64')}`
