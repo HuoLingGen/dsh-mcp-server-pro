@@ -104,7 +104,7 @@ Inbox 消息包含：
 - DNS 解析后检查所有地址；只要答案中含私网或非公网地址就拒绝。
 - 连接到已验证的 IP，同时保留原始 hostname 进行 Host 和 TLS 证书验证。
 - 不使用代理、不跟随重定向，防止 DNS rebinding / SSRF 绕过。
-- 订阅时发送 challenge，要求 callback 返回相同 challenge；验证结果按订阅主体、URL 和密钥缓存。
+- 订阅时发送 challenge，要求 callback 返回相同 challenge；验证结果按订阅主体、URL 和密钥缓存，缓存 1 小时过期且最多保留 512 项，按最近使用顺序淘汰，避免认证用户反复创建不同 callback 时无限增长。
 - 使用 Standard Webhooks 风格 HMAC-SHA256 签名：`webhook-id`、`webhook-timestamp`、`webhook-signature`。
 - 事件正文序列化一次，签名和发送使用相同字节内容。
 - 每次重试生成新的时间戳和签名，但保持原事件 ID 不变。

@@ -38,6 +38,7 @@ const MAX_VERIFICATION_BYTES = 16 * 1024
 const SUBSCRIPTION_TTL_MS = 30 * 24 * 60 * 60_000
 const SECRET_ROTATION_GRACE_MS = 5 * 60_000
 const VERIFICATION_CACHE_TTL_MS = 60 * 60_000
+const MAX_VERIFIED_CALLBACKS = 512
 const WEBHOOK_TIMEOUT_MS = 10_000
 const MAX_DELIVERY_ATTEMPTS = 6
 
@@ -424,7 +425,11 @@ export class GptEvents {
     const verifiedAt = this.verifiedCallbacks.get(cacheKey) ?? 0
     if (Date.now() - verifiedAt > VERIFICATION_CACHE_TTL_MS) {
       await verifyCallback(url, params.delivery.secret, id, this.post)
-      this.verifiedCallbacks.set(cacheKey, Date.now())
+      this.rememberVerifiedCallback(cacheKey, Date.now())
+    } else {
+      // Refresh recency without extending the original verification's TTL.
+      this.verifiedCallbacks.delete(cacheKey)
+      this.verifiedCallbacks.set(cacheKey, verifiedAt)
     }
     // Omitted ttlMs uses the 30-day default. ttlMs:null requests a non-expiring
     // lease, which this server deliberately declines in favor of a renewable
@@ -671,6 +676,20 @@ export class GptEvents {
     try { this.onInboxUpdated(uri) } catch (error) {
       this.onError('GPT inbox resource update notification failed', error)
     }
+  }
+
+  /** Keep callback challenge verification state bounded under authenticated churn. */
+  private rememberVerifiedCallback(cacheKey: string, verifiedAt: number): void {
+    for (const [key, timestamp] of this.verifiedCallbacks) {
+      if (verifiedAt - timestamp > VERIFICATION_CACHE_TTL_MS) this.verifiedCallbacks.delete(key)
+    }
+    this.verifiedCallbacks.delete(cacheKey)
+    while (this.verifiedCallbacks.size >= MAX_VERIFIED_CALLBACKS) {
+      const oldest = this.verifiedCallbacks.keys().next().value
+      if (oldest === undefined) break
+      this.verifiedCallbacks.delete(oldest)
+    }
+    this.verifiedCallbacks.set(cacheKey, verifiedAt)
   }
 
   private pruneMessages(): void {

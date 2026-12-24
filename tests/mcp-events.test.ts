@@ -30,6 +30,25 @@ describe('MCP Events GPT inbox', () => {
     expect(gptEventsOwner(request, () => 'oauth-grant:stable')).toBe('oauth-grant:stable')
   })
 
+  it('bounds callback challenge verification cache and evicts the least-recently-used entry', () => {
+    const events = new GptEvents({ storePath })
+    const internals = events as unknown as {
+      rememberVerifiedCallback: (key: string, verifiedAt: number) => void
+      verifiedCallbacks: Map<string, number>
+    }
+    for (let index = 0; index < 513; index += 1) {
+      internals.rememberVerifiedCallback(`callback-${index}`, 1_000)
+    }
+    expect(internals.verifiedCallbacks.size).toBe(512)
+    expect(internals.verifiedCallbacks.has('callback-0')).toBe(false)
+    expect(internals.verifiedCallbacks.has('callback-512')).toBe(true)
+
+    internals.rememberVerifiedCallback('callback-1', 1_001)
+    expect(internals.verifiedCallbacks.size).toBe(512)
+    expect(internals.verifiedCallbacks.has('callback-1')).toBe(true)
+    expect(internals.verifiedCallbacks.has('callback-2')).toBe(false)
+  })
+
   it('creates a deterministic subscription, verifies the signed callback, delivers an event, and persists the inbox', async () => {
     const calls: Array<{ headers: Record<string, string>; body: string }> = []
     const onInboxUpdated = vi.fn()
