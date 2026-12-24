@@ -556,6 +556,28 @@ describe('optional MCP OAuth 2.1 server', () => {
     }
   })
 
+  it('fails closed when a version 2 token store omits revocation state', async () => {
+    const first = await startOAuth()
+    const registry = first.clientStorePath
+    const stableIssuer = first.issuer
+    const resource = first.resource
+    await first.close()
+    writeFileSync(join(dirname(registry), 'oauth-tokens.json'), JSON.stringify({
+      version: 2,
+      issuer: stableIssuer,
+      resource,
+      accessTokens: [],
+      refreshTokens: [],
+    }))
+
+    const restarted = await startOAuth(registry, undefined, stableIssuer)
+    try {
+      await expect(restarted.oauth.prepare()).rejects.toThrow(/invalid version 2 revocation state/)
+    } finally {
+      await restarted.close()
+    }
+  })
+
   it('publishes MCP resource and authorization-server metadata', async () => {
     const running = await startOAuth()
     try {

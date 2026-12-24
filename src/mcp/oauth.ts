@@ -679,37 +679,50 @@ export function createOAuthServer(input: {
           || value.issuer !== current.issuer || value.resource !== current.resource
           || !Array.isArray(value.accessTokens) || !Array.isArray(value.refreshTokens)) return
         if (value.version === 2) {
-          if (Array.isArray(value.consumedRefreshTokens)) {
-            for (const entry of value.consumedRefreshTokens) {
-              if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
-                || !/^[a-f0-9]{64}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) continue
-              const token = entry[1] as Record<string, unknown>
-              if (typeof token.clientId === 'string' && typeof token.grantId === 'string'
-                && token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()) {
-                consumedRefreshTokens.set(entry[0], {
-                  clientId: token.clientId,
-                  grantId: token.grantId,
-                  resource: current.resource,
-                  expiresAt: token.expiresAt,
-                  ...(token.legacyClientId === true ? { legacyClientId: true } : {}),
-                })
-              }
+          if (!Array.isArray(value.consumedRefreshTokens) || value.consumedRefreshTokens.length > MAX_CONSUMED_REFRESH_TOKENS
+            || !Array.isArray(value.revokedGrants) || value.revokedGrants.length > MAX_REVOKED_GRANTS) {
+            throw new Error('OAuth token registry has invalid version 2 revocation state')
+          }
+          for (const entry of value.consumedRefreshTokens) {
+            if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
+              || !/^[a-f0-9]{64}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) {
+              throw new Error('OAuth token registry has an invalid consumed refresh token record')
+            }
+            const token = entry[1] as Record<string, unknown>
+            if (typeof token.clientId !== 'string' || token.clientId.length === 0
+              || typeof token.grantId !== 'string' || token.grantId.length === 0
+              || token.resource !== current.resource || typeof token.expiresAt !== 'number' || !Number.isFinite(token.expiresAt)
+              || (token.legacyClientId !== undefined && typeof token.legacyClientId !== 'boolean')) {
+              throw new Error('OAuth token registry has an invalid consumed refresh token record')
+            }
+            if (token.expiresAt > Date.now()) {
+              consumedRefreshTokens.set(entry[0], {
+                clientId: token.clientId,
+                grantId: token.grantId,
+                resource: current.resource,
+                expiresAt: token.expiresAt,
+                ...(token.legacyClientId === true ? { legacyClientId: true } : {}),
+              })
             }
           }
-          if (Array.isArray(value.revokedGrants)) {
-            for (const entry of value.revokedGrants) {
-              if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
-                || typeof entry[1] !== 'object' || entry[1] === null) continue
-              const grant = entry[1] as Record<string, unknown>
-              if (typeof grant.clientId === 'string' && grant.resource === current.resource
-                && typeof grant.expiresAt === 'number' && grant.expiresAt > Date.now()) {
-                revokedGrants.set(entry[0], {
-                  clientId: grant.clientId,
-                  resource: current.resource,
-                  expiresAt: grant.expiresAt,
-                  ...(grant.legacyClientId === true ? { legacyClientId: true } : {}),
-                })
-              }
+          for (const entry of value.revokedGrants) {
+            if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
+              || entry[0].length === 0 || typeof entry[1] !== 'object' || entry[1] === null) {
+              throw new Error('OAuth token registry has an invalid revoked grant record')
+            }
+            const grant = entry[1] as Record<string, unknown>
+            if (typeof grant.clientId !== 'string' || grant.clientId.length === 0
+              || grant.resource !== current.resource || typeof grant.expiresAt !== 'number' || !Number.isFinite(grant.expiresAt)
+              || (grant.legacyClientId !== undefined && typeof grant.legacyClientId !== 'boolean')) {
+              throw new Error('OAuth token registry has an invalid revoked grant record')
+            }
+            if (grant.expiresAt > Date.now()) {
+              revokedGrants.set(entry[0], {
+                clientId: grant.clientId,
+                resource: current.resource,
+                expiresAt: grant.expiresAt,
+                ...(grant.legacyClientId === true ? { legacyClientId: true } : {}),
+              })
             }
           }
         }
