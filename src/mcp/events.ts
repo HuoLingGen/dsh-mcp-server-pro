@@ -692,10 +692,15 @@ export class GptEvents {
       if (revokedIds.size === 0) return
       this.store.subscriptions = this.store.subscriptions.filter((subscription) => !revokedIds.has(subscription.id))
       this.store.deliveries = this.store.deliveries.filter((delivery) => !revokedIds.has(delivery.subscriptionId))
-      this.store.messages = this.store.messages.map((message) => ({
-        ...message,
-        audience: message.audience.filter((subscriptionId) => !revokedIds.has(subscriptionId)),
-      }))
+      this.store.messages = this.store.messages.flatMap((message) => {
+        const audience = message.audience.filter((subscriptionId) => !revokedIds.has(subscriptionId))
+        // A message previously assigned to a revoked subscription must be
+        // deleted, not converted into an unassigned message that a future
+        // subscriber could claim. Preserve only messages that were already
+        // unassigned before this owner was revoked.
+        if (message.audience.length > 0 && audience.length === 0) return []
+        return [{ ...message, audience }]
+      })
       this.pruneMessages()
     })
   }

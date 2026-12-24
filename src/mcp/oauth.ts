@@ -675,9 +675,12 @@ export function createOAuthServer(input: {
         if (typeof parsed !== 'object' || parsed === null) throw new Error('OAuth token registry has an invalid shape')
         const value = parsed as Record<string, unknown>
         const current = identity()
-        if (!current.enabled || (value.version !== 1 && value.version !== 2)
-          || value.issuer !== current.issuer || value.resource !== current.resource
-          || !Array.isArray(value.accessTokens) || !Array.isArray(value.refreshTokens)) return
+        if (!current.enabled) return
+        if (value.version !== 1 && value.version !== 2) throw new Error('OAuth token registry has an unsupported version')
+        if (value.issuer !== current.issuer || value.resource !== current.resource) return
+        if (!Array.isArray(value.accessTokens) || !Array.isArray(value.refreshTokens)) {
+          throw new Error('OAuth token registry has an invalid shape')
+        }
         if (value.version === 2) {
           if (!Array.isArray(value.consumedRefreshTokens) || value.consumedRefreshTokens.length > MAX_CONSUMED_REFRESH_TOKENS
             || !Array.isArray(value.revokedGrants) || value.revokedGrants.length > MAX_REVOKED_GRANTS) {
@@ -756,7 +759,14 @@ export function createOAuthServer(input: {
           }
         }
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') input.onPersistenceError?.(error)
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          accessTokens.clear()
+          refreshTokens.clear()
+          consumedRefreshTokens.clear()
+          revokedGrants.clear()
+          input.onPersistenceError?.(error)
+          throw error
+        }
       }
     })()
     return tokensReady
