@@ -165,16 +165,17 @@ export interface RequestHandler {
 }
 
 /** Largest request body the endpoint will accept when the client declares one. */
-export const MAX_REQUEST_BYTES = 64 * 1024 * 1024
+export const MAX_REQUEST_BYTES = 4 * 1024 * 1024
+
+/** Maximum combined array elements and object members in one MCP tool call. */
+export const MAX_TOOL_INPUT_ELEMENTS = 10_000
 
 /**
  * Whether a request declares a body larger than {@link MAX_REQUEST_BYTES}.
  *
  * Checked from `Content-Length` before the body is read, so an oversized upload is
- * refused instead of buffered. A chunked request declares no length and is not
- * covered by this check; the endpoint is loopback-first and every tool that could
- * carry a large payload has its own cap, so this is defence in depth rather than
- * the primary bound.
+ * refused instead of buffered. Chunked requests have no declared length, but the
+ * authenticated JSON reader enforces the same limit while consuming their body.
  */
 export function declaresOversizedBody(headers: { 'content-length'?: string | number | undefined }): boolean {
   const declared = headers['content-length']
@@ -723,7 +724,10 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
   const factory: McpServerFactory = (context: McpRequestContext) => {
     const server = new McpServer(
       { name: SERVER_NAME, version: VERSION },
-      { instructions: SERVER_INSTRUCTIONS },
+      {
+        instructions: SERVER_INSTRUCTIONS,
+        maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
+      },
     )
     registerTools(server, deps)
     options.gptEvents?.register(server, gptEventsOwner(

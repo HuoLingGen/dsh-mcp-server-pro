@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { TOKEN, boot, callTool, readJsonRpc, rpc, silentLog, stubDriver, testConfig } from './harness.js'
-import { MAX_REQUEST_BYTES, createRequestHandler, declaresOversizedBody, startListener } from '../src/mcp/http.js'
+import {
+  MAX_REQUEST_BYTES,
+  MAX_TOOL_INPUT_ELEMENTS,
+  createRequestHandler,
+  declaresOversizedBody,
+  startListener,
+} from '../src/mcp/http.js'
 import { ApprovalBroker } from '../src/mcp/approvals.js'
 
 describe('endpoint admission', () => {
@@ -24,6 +30,11 @@ describe('endpoint admission', () => {
 })
 
 describe('request body bound', () => {
+  it('sets finite request and tool-argument limits', () => {
+    expect(MAX_REQUEST_BYTES).toBe(4 * 1024 * 1024)
+    expect(MAX_TOOL_INPUT_ELEMENTS).toBe(10_000)
+  })
+
   it('accepts an undeclared, small, or exactly-at-cap body', () => {
     expect(declaresOversizedBody({})).toBe(false)
     expect(declaresOversizedBody({ 'content-length': '1024' })).toBe(false)
@@ -200,6 +211,15 @@ describe('MCP Streamable HTTP endpoint', () => {
     // dsh_info describes the endpoint; it must not disclose the credential that
     // reached it, or every calling agent's transcript would carry the secret.
     expect(text).not.toContain(TOKEN)
+  })
+
+  it('rejects tool calls with more than the configured argument element budget', async () => {
+    const args = Object.fromEntries(
+      Array.from({ length: MAX_TOOL_INPUT_ELEMENTS + 1 }, (_, index) => [`extra${index}`, index]),
+    )
+    const { isError, text } = await callTool(url, 'dsh_info', args)
+    expect(isError).toBe(true)
+    expect(text).toContain(String(MAX_TOOL_INPUT_ELEMENTS))
   })
 
   it('routes a tool argument through to the driver', async () => {
