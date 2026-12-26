@@ -16,9 +16,6 @@
  */
 export const STATUS_ROUTE = '/api/dsh-mcp-server-pro/status'
 
-/** Runtime-served project README used by the configuration panel overview. */
-export const README_ROUTE = '/api/dsh-mcp-server-pro/readme'
-
 export type AgentToolCatalogSource = 'builtin' | 'plugin'
 export type AgentToolCatalogGroupBy = 'provider' | 'directory' | 'namespace' | 'prefix' | 'plugin' | 'builtin' | 'unassigned'
 

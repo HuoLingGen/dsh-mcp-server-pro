@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import type { Config } from '../src/config.js'
 import { DEFAULT_AGENT_TOOLS } from '../src/defaults.js'
-import { README_ROUTE, STATUS_ROUTE } from '../src/status.js'
+import { STATUS_ROUTE } from '../src/status.js'
 import { apply, inject, name } from '../src/index.js'
 import { TOKEN, callTool, rpc } from './harness.js'
 
@@ -506,19 +506,11 @@ describe('apply() with harness services present', () => {
     }
 
     const statusRoute = routes.find((route) => route.path === STATUS_ROUTE)
-    const readmeRoute = routes.find((route) => route.path === README_ROUTE)
     expect(statusRoute).toBeDefined()
-    expect(readmeRoute).toBeDefined()
     // On the connection layer's `/api` channel, which is what puts it inside the
     // Host/Origin and browser-cookie fence rather than in front of it.
     expect(statusRoute?.methods).toEqual(['GET'])
-    expect(routes).toHaveLength(2)
-
-    const readmeResponse = await readmeRoute!.fetch(new Request('http://127.0.0.1/'))
-    expect(readmeResponse.status).toBe(200)
-    expect(readmeResponse.headers.get('cache-control')).toBe('no-store')
-    const readmePayload = await readmeResponse.json() as { content?: unknown }
-    expect(readmePayload.content).toBe(await readFile(join(process.cwd(), 'README.zh.md'), 'utf8'))
+    expect(routes).toHaveLength(1)
 
     // No token and no cookie: the panel reads this from the DSH web shell,
     // same-origin, where DSH's own authorization has already passed.
@@ -573,7 +565,7 @@ describe('apply() with harness services present', () => {
     while (routes.length < 1 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 25))
     }
-    expect(routes.map((route) => route.path)).toEqual([STATUS_ROUTE, README_ROUTE])
+    expect(routes[0]?.path).toBe(STATUS_ROUTE)
     expect(routes[0]?.methods).toEqual(['GET'])
   })
 })
