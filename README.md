@@ -832,7 +832,7 @@ where the token comes from (a file path or the composition), never the literal, 
 agent's transcript never accumulates the credential. A pinned token shorter than 16 characters
 draws a warning at boot, and a generated one is 43 characters of CSPRNG output.
 
-- A request that declares a body over 64 MiB is refused with `413` before the body
+- A request that declares a body over 4 MiB is refused with `413` before the body
   is read, and a chunked request — which declares no size — has its bytes counted while
   streaming and is refused with the same `413` once the cap is passed (verified: 70 MB
   sent chunked answered `413` in 71 ms, and a valid chunked request still works). This

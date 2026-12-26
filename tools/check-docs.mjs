@@ -211,7 +211,7 @@ function schemaOptionsOf(source) {
 }
 
 const enReadme = read('README.md')
-const zhReadme = read('README.zh.md')
+const zhReadme = read('docs/README-DETAILS.zh.md')
 for (const tool of schemaOptionsOf(toolsSource)) {
   for (const key of tool.keys) {
     const inEn = enReadme.includes(`\`${key}\``)
@@ -239,6 +239,67 @@ const defaultsBlock = (name) => {
   return at === -1 ? undefined : balanced(defaultsSource, defaultsSource.indexOf('{', at))?.text
 }
 const renderDefault = (value) => (typeof value === 'string' ? value : String(value))
+
+// Parse only the primitive literals and arithmetic expressions used by defaults.ts.
+// This deliberately avoids evaluating source text as JavaScript.
+function evaluateConstant(expression) {
+  const source = expression.replaceAll('_', '').trim()
+  if (source === 'true') return true
+  if (source === 'false') return false
+  if (source === 'null') return null
+  if (source.startsWith("'") && source.endsWith("'")) return source.slice(1, -1)
+  if (source.startsWith('"') && source.endsWith('"')) return JSON.parse(source)
+
+  const tokens = []
+  const pattern = /\s*(\d+(?:\.\d+)?|[()+*/-])/gy
+  let offset = 0
+  while (offset < source.length) {
+    pattern.lastIndex = offset
+    const match = pattern.exec(source)
+    if (match === null) throw new Error('Unsupported constant expression')
+    tokens.push(match[1])
+    offset = pattern.lastIndex
+  }
+
+  let index = 0
+  const factor = () => {
+    const token = tokens[index++]
+    if (token === '+') return factor()
+    if (token === '-') return -factor()
+    if (token === '(') {
+      const value = sum()
+      if (tokens[index++] !== ')') throw new Error('Unclosed expression')
+      return value
+    }
+    const value = Number(token)
+    if (!Number.isFinite(value)) throw new Error('Expected a number')
+    return value
+  }
+  const product = () => {
+    let value = factor()
+    while (tokens[index] === '*' || tokens[index] === '/') {
+      const operator = tokens[index++]
+      const right = factor()
+      value = operator === '*' ? value * right : value / right
+    }
+    return value
+  }
+  const sum = () => {
+    let value = product()
+    while (tokens[index] === '+' || tokens[index] === '-') {
+      const operator = tokens[index++]
+      const right = product()
+      value = operator === '+' ? value + right : value - right
+    }
+    return value
+  }
+
+  const value = sum()
+  if (index !== tokens.length || !Number.isFinite(value)) {
+    throw new Error('Invalid constant expression')
+  }
+  return value
+}
 const sampleExpectations = [
   ['http.enabled', 'DEFAULT_HTTP'], ['http.host', 'DEFAULT_HTTP'], ['http.port', 'DEFAULT_HTTP'],
   ['http.path', 'DEFAULT_HTTP'], ['http.mountOnWebServer', 'DEFAULT_HTTP'],
@@ -287,7 +348,7 @@ for (const readmePath of ['README.md', 'README.zh.md']) {
     }
     let value
     try {
-      value = new Function(`return (${declared[1].replaceAll('_', '')})`)()
+      value = evaluateConstant(declared[1])
     } catch {
       problems.push(`could not evaluate ${constantName}.${leaf} = ${declared[1]}`)
       continue
@@ -332,7 +393,7 @@ for (const spec of claimChecks) {
   }
   let value
   try {
-    value = Number(new Function(`return ${declaration[1].replaceAll('_', '')}`)())
+    value = Number(evaluateConstant(declaration[1]))
   } catch {
     problems.push(`could not evaluate ${spec.name} = ${declaration[1]}`)
     continue
@@ -417,7 +478,7 @@ function tableRows(path, heading) {
   return rows
 }
 
-for (const [path, heading] of [['README.md', '## Tools'], ['README.zh.md', '## 工具']]) {
+for (const [path, heading] of [['README.md', '## Tools'], ['docs/README-DETAILS.zh.md', '## 工具']]) {
   const rows = tableRows(path, heading)
   const seen = new Set()
   const duplicates = []
@@ -495,7 +556,7 @@ const configOptional = new Set([
   'agentTools.pluginAllow', 'agentTools.pluginDeny', 'agentTools.policy',
   'skills.deny',
 ])
-for (const [path, heading] of [['README.md', '## Configuration'], ['README.zh.md', '## 配置']]) {
+for (const [path, heading] of [['README.md', '## Configuration'], ['docs/README-DETAILS.zh.md', '## 配置']]) {
   const sample = sampleKeys(path, heading)
   const sampleLeaves = [...sample].filter((key) => key.includes('.'))
   for (const key of sampleLeaves) {
@@ -585,7 +646,7 @@ const prepareScript = typeof pkg.scripts?.prepare === 'string' && pkg.scripts.pr
 const buildOutputIgnored = /^lib\/$/m.test(gitignore)
 if (prepareScript && buildOutputIgnored) {
   const allowBuildsKey = `${pkg.name}@${pkg.repository?.url ?? ''}`
-  for (const [path, text] of [['README.md', enReadme], ['README.zh.md', zhReadme]]) {
+  for (const [path, text] of [['README.md', enReadme], ['docs/README-DETAILS.zh.md', zhReadme]]) {
     if (!text.includes(allowBuildsKey)) {
       problems.push(`${path}: git installs run prepare (lib/ is gitignored), so it must carry the allowBuilds key "${allowBuildsKey}"`)
     }
