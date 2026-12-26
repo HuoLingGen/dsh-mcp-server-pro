@@ -372,7 +372,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         search: z.looseObject({}).optional(),
         notes: z.array(z.string()).optional(),
       }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     guard('dsh_info', log, async (args) => {
       const info = connection()
@@ -501,7 +501,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Create the directory when it does not exist. Defaults to true.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
       guard('workspace_create', log, async (args) => ok(await driver.createWorkspace({
         path: args.path,
@@ -519,7 +519,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         outputSchema: outputSchema({
           workspaces: z.array(z.looseObject({})).optional(),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('workspace_list', log, async () => ok({ workspaces: await driver.listWorkspaces() })),
     )
@@ -535,7 +535,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         inputSchema: z.object({
           workspaceId: z.string().min(1).describe('Workspace id from workspace_create or workspace_list.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
       guard('workspace_delete', log, async (args) => ok(await driver.deleteWorkspace({
         workspaceId: args.workspaceId,
@@ -555,7 +555,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           workspaceId: z.string().describe('Workspace id from workspace_create or workspace_list.'),
           title: z.string().min(1).describe('New human-readable workspace title.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('workspace_rename', log, async (args) => ok(await driver.renameWorkspace({
         workspaceId: args.workspaceId,
@@ -581,7 +581,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('attach (default) adds the session to the group; detach removes it.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_move', log, async (args) => ok(await driver.moveSessionToWorkspace({
         sessionId: args.sessionId,
@@ -607,7 +607,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Insert before this session id; omit to place the session at the end of the group.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_reorder', log, async (args) => ok(await driver.reorderSession({
         sessionId: args.sessionId,
@@ -702,7 +702,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
               + 'workspace/directory first, so a workspaceId-created session keeps its workspace group.',
             ),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
       guard('session_create', log, async (args) => ok(await driver.createSession({
         ...(args.workspaceId === undefined ? {} : { workspaceId: args.workspaceId }),
@@ -753,7 +753,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           repositoryRoot: z.string().optional(),
           from: z.string().nullable().optional(),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
       guard('worktree_create', log, async (args, ctx) => {
         const signal = requestSignal(ctx)
@@ -790,7 +790,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           path: z.string().optional(),
           branchRecreated: z.boolean().optional(),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
       guard('worktree_restore', log, async (args, ctx) => {
         const signal = requestSignal(ctx)
@@ -850,7 +850,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         outputSchema: outputSchema({
           sessions: z.array(z.looseObject({})).optional(),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_list', log, async (args) => {
         const listed = await driver.listSessions(args.limit ?? 20, {
@@ -887,7 +887,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           limit: z.number().int().positive().max(20).optional()
             .describe('Cap the matches returned (the harness caps a search at 20).'),
         }),
-        annotations: { readOnlyHint: true },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_search', log, async (args) => ok(await driver.searchSessions({
         query: args.query,
@@ -952,7 +952,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           changed: z.boolean().optional(),
           waitedMs: z.number().optional(),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_status', log, async (args, ctx) => {
         const signal = requestSignal(ctx)
@@ -997,7 +997,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
               + 'Mutually exclusive with atSeq; an unknown turn lists the turns the log records.',
             ),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
       guard('session_fork', log, async (args) => ok(await driver.forkSession({
         sessionId: args.sessionId,
@@ -1019,7 +1019,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           sessionId: z.string().describe('Session id from session_create or session_list.'),
           title: z.string().trim().min(1).max(200).describe('The title to set; trimmed and length-capped.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_rename', log, async (args) => ok(await driver.renameSession({
         sessionId: args.sessionId,
@@ -1047,7 +1047,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Optional reasoning effort level for routes that expose one, e.g. "high".'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_set_model', log, async (args) => ok(await driver.setSessionModel({
         sessionId: args.sessionId,
@@ -1186,7 +1186,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           usageUnavailable: z.boolean().optional(),
           reason: z.string().optional(),
         }),
-        annotations: { openWorldHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       },
       guard('session_prompt', log, async (args, ctx) => {
         const progress = progressReporter(ctx)
@@ -1314,7 +1314,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         outputSchema: outputSchema({
           messages: z.array(z.looseObject({})).optional(),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_messages', log, async (args) => {
         const transcript = await driver.readTranscript(args.sessionId, args.limit ?? 50, {
@@ -1356,7 +1356,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .describe('remove, edit (needs content), or steer. Omit, with messageId, to list the queue.'),
           content: z.string().optional().describe('Replacement text; required for edit, ignored otherwise.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
       guard('session_queue', log, async (args) => {
         if (args.action === undefined && args.messageId === undefined) {
@@ -1398,7 +1398,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
               + 'for a stack trace or error at the tail.',
             ),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_tool_result', log, async (args) => ok(await driver.readToolResult({
         sessionId: args.sessionId,
@@ -1415,7 +1415,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         title: 'Cancel a DSH turn',
         description: 'Ask the agent in this session to stop its current turn. Queued work is preserved.',
         inputSchema: z.object({ sessionId: z.string() }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
       guard('session_cancel', log, async (args) => ok(await driver.cancelSession(args.sessionId))),
     )
@@ -1441,7 +1441,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
               + 'session is active; without it an active session is refused.',
             ),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_archive', log, async (args) => ok(await driver.archiveSession({
         sessionId: args.sessionId,
@@ -1458,7 +1458,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           + 'archived is not an error. The session log was never touched, so this makes it visible and '
           + 'promptable again.',
         inputSchema: z.object({ sessionId: z.string() }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_unarchive', log, async (args) => ok(await driver.unarchiveSession({ sessionId: args.sessionId }))),
     )
@@ -1472,7 +1472,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           + 'pinned session must exist and must not be archived; pinning is idempotent. session_list reports '
           + 'each session\'s pinned flag.',
         inputSchema: z.object({ sessionId: z.string() }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_pin', log, async (args) => ok(await driver.pinSession({ sessionId: args.sessionId }))),
     )
@@ -1483,7 +1483,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         title: 'Unpin a DSH session',
         description: 'Remove a session from the DSH UI\'s pin set. Idempotent: an id that is not pinned is not an error.',
         inputSchema: z.object({ sessionId: z.string() }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_unpin', log, async (args) => ok(await driver.unpinSession({ sessionId: args.sessionId }))),
     )
@@ -1502,7 +1502,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         inputSchema: z.object({
           sessionId: z.string().describe('Session id from session_create or session_list.'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_command_list', log, async (args) => ok(await driver.listSessionCommands({
         sessionId: args.sessionId,
@@ -1529,7 +1529,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .min(1)
             .describe('Command line, e.g. "compact", "/export", "/goal <objective>", "/plan off".'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
       guard('session_command', log, async (args, ctx) => {
         const signal = requestSignal(ctx)
@@ -1574,7 +1574,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Refuse the mutation unless the goal is still at this revision.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
       guard('session_goal', log, async (args) => {
         if (args.action === 'get') {
@@ -1634,7 +1634,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           cwd: z.string().optional().describe('Directory for a created conversation (target "new"/"new_once").'),
           agentPreset: z.string().optional().describe('Agent preset for a created conversation.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
       guard('schedule_create', log, async (args) => ok(await driver.createScheduledTask({
         title: args.title,
@@ -1664,7 +1664,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           limit: z.number().int().positive().optional().describe('Page size, 1-200 (default 20).'),
           offset: z.number().int().nonnegative().optional().describe('Rows to skip.'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('schedule_list', log, async (args) => ok(await driver.listScheduledTasks({
         ...(args.active === undefined ? {} : { active: args.active }),
@@ -1684,7 +1684,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         inputSchema: z.object({
           scheduleId: z.string().min(1).describe('Task id from schedule_create or schedule_list.'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('schedule_view', log, async (args) => ok(await driver.viewScheduledTask({
         scheduleId: args.scheduleId,
@@ -1722,7 +1722,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Refuse the change unless the task still carries this updatedAt (null matches a task never updated).'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
       guard('schedule_edit', log, async (args) => ok(await driver.editScheduledTask({
         scheduleId: args.scheduleId,
@@ -1771,7 +1771,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Changed files per request diff, 1-200 (default 50).'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('forge_changes', log, async (args) => ok(await driver.forgeChanges({
         sessionId: args.sessionId,
@@ -1811,7 +1811,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Characters of patch text when path is given (default 16384, max 65536).'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('forge_local_diff', log, async (args, ctx) => {
         const signal = requestSignal(ctx)
@@ -1837,7 +1837,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         inputSchema: z.object({
           sessionId: z.string().describe('Session id whose checkout branches are wanted.'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('forge_branches', log, async (args, ctx) => {
         const signal = requestSignal(ctx)
@@ -1859,7 +1859,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           + 'sees every session on disk, while this one sees only live agents. Under `session.scope: "owned"` '
           + 'only agents of sessions this endpoint created or forked are reported. Read-only.',
         inputSchema: z.object({}),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('agent_list', log, async () => ok(await driver.listLiveAgents())),
     )
@@ -1882,7 +1882,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Also walk the whole subtree (adds descendants with parentId and depth).'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('subagent_tree', log, async (args, ctx) => {
         const signal = requestSignal(ctx)
@@ -1915,7 +1915,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Directory whose project skills are included; omit for the harness default scope.'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('skill_list', log, async (args, ctx) => {
         const signal = requestSignal(ctx)
@@ -1951,7 +1951,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Characters of instruction body to return (default 32768, max 131072).'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('skill_read', log, async (args, ctx) => {
         const signal = requestSignal(ctx)
@@ -1984,7 +1984,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Also return recently decided requests (bounded ring, newest first).'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('approval_list', log, async (args) => {
         if (approvals === undefined) {
@@ -2015,7 +2015,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           decision: z.enum(['allow', 'reject']).describe('allow runs the tool once; reject refuses it.'),
           reason: z.string().optional().describe('Optional note recorded with the decision.'),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
       guard('approval_decide', log, async (args) => {
         if (approvals === undefined || !getConfig().approval.guardMutations) {
@@ -2182,7 +2182,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           cost: z.looseObject({}).optional(),
           notes: z.array(z.string()).optional(),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('session_usage', log, async (args) => ok(await driver.sessionUsage({
         ...(args.sessionId === undefined ? {} : { sessionId: args.sessionId }),
@@ -2239,7 +2239,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
               + 'limits.maxReadBytes.',
             ),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('file_read', log, async (args) => {
         const limit = getConfig().limits.maxReadBytes
@@ -2269,7 +2269,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           path: z.string().describe('Image path; relative paths resolve against cwd.'),
           cwd: z.string().optional().describe('Base directory for a relative path; defaults to the DSH process cwd.'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('file_read_image', log, async (args) => {
         const image = await driver.readImage({
@@ -2321,7 +2321,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
               + 'already exist.',
             ),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
       guard('file_write', log, async (args) => {
         await confirmMutation('file_write', (args as { sessionId?: string }).sessionId)
@@ -2370,7 +2370,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           entries: z.array(z.looseObject({})).optional(),
           truncated: z.boolean().optional(),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('file_list', log, async (args) => ok(await driver.listDirectory({
         path: args.path,
@@ -2410,7 +2410,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
               + 'mismatch names the actual hash and writes nothing.',
             ),
         }),
-        annotations: { openWorldHint: false },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       },
       guard('file_edit', log, async (args) => {
         await confirmMutation('file_edit', (args as { sessionId?: string }).sessionId)
@@ -2445,7 +2445,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Refuse the delete unless the file still has this sha256 (from file_read).'),
         }),
-        annotations: { openWorldHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       },
       guard('file_delete', log, async (args, ctx) => {
         await confirmMutation('file_delete', (args as { sessionId?: string }).sessionId)
@@ -2479,7 +2479,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Replace an existing destination (default false refuses it).'),
         }),
-        annotations: { openWorldHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       },
       guard('file_move', log, async (args, ctx) => {
         await confirmMutation('file_move', (args as { sessionId?: string }).sessionId)
@@ -2509,7 +2509,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           cwd: z.string().optional().describe('Working directory; defaults to the shell executor\'s configured directory.'),
           timeoutMs: z.number().int().positive().optional().describe('Timeout in milliseconds.'),
         }),
-        annotations: { openWorldHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       },
       guard('shell_run', log, async (args) => {
         await confirmMutation('shell_run', (args as { sessionId?: string }).sessionId)
@@ -2540,7 +2540,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Watchdog: kill the command after this many milliseconds. Omit for no deadline.'),
         }),
-        annotations: { openWorldHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       },
       guard('shell_start', log, async (args) => ok(await driver.startShellJob({
         command: args.command,
@@ -2569,7 +2569,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Maximum bytes to return in this call. Defaults to 65536.'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: true },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       },
       guard('shell_output', log, async (args) => ok(driver.readShellOutput({
         jobId: args.jobId,
@@ -2594,7 +2594,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('How long to wait for the process to settle. Defaults to 2000.'),
         }),
-        annotations: { openWorldHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       },
       guard('shell_kill', log, async (args) => ok(await driver.killShellJob({
         jobId: args.jobId,
@@ -2615,7 +2615,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
             .optional()
             .describe('Only jobs that are currently running (true) or only settled ones (false).'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: true },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       },
       guard('shell_list', log, async (args) => ok({
         jobs: driver.listShellJobs(args.running === undefined ? {} : { running: args.running }),
@@ -2639,7 +2639,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           sessionId: z.string().min(1)
             .describe('The session whose agent and policy scope the listing. Required.'),
         }),
-        annotations: { readOnlyHint: true, openWorldHint: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       guard('dsh_tool_list', log, async (args) => ok(await driver.listAgentTools({
         sessionId: args.sessionId,
@@ -2671,7 +2671,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
               + 'resultBytes instead of flooding this conversation.',
             ),
         }),
-        annotations: { openWorldHint: true },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       },
       guard('dsh_tool_call', log, async (args) => toolOutcome(await driver.callAgentTool({
         name: args.name,
