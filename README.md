@@ -14,7 +14,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/huolinggen/dsh-mcp-server-pro?color=3fb950" alt="License: MIT"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" alt="TypeScript"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24-339933?logo=nodedotjs&logoColor=white" alt="Node"></a>
-  [![M8ven Verified](https://m8ven.ai/badge/mcp/huolinggen/dsh-mcp-server-pro?variant=verified)](https://m8ven.ai/mcp/huolinggen/dsh-mcp-server-pro?s=readme)
+  <a href="https://m8ven.ai/mcp/huolinggen/dsh-mcp-server-pro?s=docs" rel="noopener"><img src lazysrc="https://m8ven.ai/badge/mcp/huolinggen/dsh-mcp-server-pro?variant=verified" alt="M8ven Verified" height="20"></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-server-8B5CF6" alt="MCP server"></a>
   <a href="https://github.com/topics/dsh-plugin"><img src="https://img.shields.io/badge/DSH-plugin-4B8BBE" alt="DSH plugin"></a>
 </p>
