@@ -15,6 +15,18 @@
  * that already authenticated with DSH can read it.
  */
 export const STATUS_ROUTE = '/api/dsh-mcp-server-pro/status'
+/** DSH-authenticated POST route that publishes a real MCP Events test message. */
+export const EVENTS_TEST_ROUTE = '/api/dsh-mcp-server-pro/events-test'
+
+export interface EventsTestResult {
+  readonly testId: string
+  readonly sessionId: string
+  readonly resourceUri: string
+  readonly messageId: string
+  readonly notification: 'notifications/resources/updated'
+  readonly message: string
+  readonly publishedAt: string
+}
 
 export type AgentToolCatalogSource = 'builtin' | 'plugin'
 export type AgentToolCatalogGroupBy = 'provider' | 'directory' | 'namespace' | 'prefix' | 'plugin' | 'builtin' | 'unassigned'

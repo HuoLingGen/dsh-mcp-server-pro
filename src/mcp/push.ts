@@ -63,16 +63,10 @@ export const PUSH_COALESCE_MS = 150
  * serves modern traffic only can simply never attach one.
  */
 export interface LegacyPushSessions {
-  /**
-   * Whether at least one stateful 2025 session is live.
-   *
-   * Deliberately coarse: a session with its SSE stream open is the only one that
-   * can receive a publish, but counting every live session keeps this gate cheap
-   * and over-arming costs one settlement watcher, never a wrong notification.
-   */
+  /** Whether at least one stateful 2025 session has a resource URI subscription. */
   hasSessions(): boolean
   /** Publish `notifications/resources/updated` for `uri` to those sessions. */
-  resourceUpdated(uri: string): void
+  resourceUpdated(uri: string): void | Promise<void>
 }
 
 /**
@@ -129,7 +123,7 @@ export class EndpointPushes implements TurnPushes {
   turnSettled(sessionId: string): void {
     // Deliberately immediate: this is the discrete event a caller is waiting for,
     // and it is published once per turn, not once per token.
-    this.resourceUpdatedNow(turnResourceUri(sessionId))
+    void this.resourceUpdatedNow(turnResourceUri(sessionId))
   }
 
   /**
@@ -145,7 +139,7 @@ export class EndpointPushes implements TurnPushes {
     const now = Date.now()
     const wait = PUSH_COALESCE_MS - (now - (this.lastPublishedAt.get(uri) ?? 0))
     if (wait <= 0) {
-      this.publish(uri, now)
+      void this.publish(uri, now)
       return
     }
     // A trailing publish is already queued for this URI: it will read the newest
@@ -153,7 +147,7 @@ export class EndpointPushes implements TurnPushes {
     if (this.scheduled.has(uri)) return
     const timer = setTimeout(() => {
       this.scheduled.delete(uri)
-      this.publish(uri, Date.now())
+      void this.publish(uri, Date.now())
     }, wait)
     if (typeof timer === 'object' && 'unref' in timer) timer.unref()
     this.scheduled.set(uri, timer)
@@ -164,8 +158,8 @@ export class EndpointPushes implements TurnPushes {
    *
    * @param uri - the resource whose update is announced.
    */
-  resourceUpdatedNow(uri: string): void {
-    this.publish(uri, Date.now())
+  resourceUpdatedNow(uri: string): Promise<void> {
+    return this.publish(uri, Date.now())
   }
 
   /** Drop queued trailing publishes; safe to call twice. */
@@ -177,11 +171,11 @@ export class EndpointPushes implements TurnPushes {
     this.legacy = undefined
   }
 
-  private publish(uri: string, at: number): void {
+  private async publish(uri: string, at: number): Promise<void> {
     this.lastPublishedAt.set(uri, at)
     // Safe when nothing is listening: the SDK treats a publish with no stream as
     // a no-op, and a stream that did not ask for this URI filters it out.
     this.notifier?.resourceUpdated(uri)
-    this.legacy?.resourceUpdated(uri)
+    await this.legacy?.resourceUpdated(uri)
   }
 }

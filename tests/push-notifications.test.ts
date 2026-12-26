@@ -105,7 +105,7 @@ describe('EndpointPushes', () => {
     const legacy: string[] = []
     pushes.attachLegacy({
       hasSessions: () => true,
-      resourceUpdated: (uri) => legacy.push(uri),
+      resourceUpdated: (uri) => { legacy.push(uri) },
     })
     // No modern listen stream is open, yet a legacy session makes the endpoint a
     // subscriber: watchers must be armed for it too.

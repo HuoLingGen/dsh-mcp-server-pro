@@ -645,15 +645,6 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     // through the same listen channel; the collector decides when it is stale.
     if (feeds !== undefined) registerFeedResources(server, feeds, 'session')
 
-    // A 2025-era client expresses "tell me when this changes" with
-    // resources/subscribe. The SDK has no default handler for it, so a
-    // spec-following client that had just seen resources.subscribe advertised got
-    // "Method not found". The endpoint fans every known feed out to every live
-    // stateful session (see LegacySessionManager), so acknowledging the
-    // subscription is enough: the notifications arrive on its GET stream either
-    // way, and filtering by URI is then the client's own concern.
-    server.server.setRequestHandler('resources/subscribe', async () => ({}))
-    server.server.setRequestHandler('resources/unsubscribe', async () => ({}))
     server.registerTool(
       'session_create',
       {

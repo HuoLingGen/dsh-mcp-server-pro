@@ -25,3 +25,5 @@ types/harness-link.d.ts
 *.log
 npm-debug.log*
 pnpm-debug.log*
+/.tmp-build
+/.npm-cache-inspector/

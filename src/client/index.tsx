@@ -11,7 +11,7 @@
  */
 
 import type { Config } from '../config.js'
-import { STATUS_ROUTE, type EndpointStatus } from '../status.js'
+import { EVENTS_TEST_ROUTE, STATUS_ROUTE, type EndpointStatus, type EventsTestResult } from '../status.js'
 import type { ClientContext } from './contract.js'
 import { NS, en, zh } from './locales.js'
 import { McpSection, type SectionProps, type SectionStore } from './section.js'
@@ -89,6 +89,23 @@ function buildStore(ctx: ClientContext): SectionStore {
         // the configuration half of the panel is fully functional without it.
         return undefined
       }
+    },
+    publishEventsTest: async (sessionId, message) => {
+      const response = await fetch(EVENTS_TEST_ROUTE, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId, message }),
+      })
+      const body = await response.text()
+      let payload: EventsTestResult | { error?: string }
+      try {
+        payload = JSON.parse(body) as EventsTestResult | { error?: string }
+      } catch {
+        const detail = body.trim().slice(0, 300) || response.statusText || 'empty response'
+        throw new Error(`MCP Events test API returned a non-JSON response (HTTP ${response.status}): ${detail}`)
+      }
+      if (!response.ok) throw new Error('error' in payload && payload.error ? payload.error : `HTTP ${response.status}`)
+      return payload as EventsTestResult
     },
   }
 }

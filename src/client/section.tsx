@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import type { Config } from '../config.js'
+import type { EventsTestResult } from '../status.js'
 import { DEFAULT_AGENT_TOOLS } from '../defaults.js'
 import type { AgentToolCatalogEntry, AgentToolCatalogGroupBy, EndpointStatus } from '../status.js'
 import type { SettingsPathOp, SettingsScopeSnapshot } from './contract.js'
@@ -36,6 +37,7 @@ export interface SectionStore {
   secretIsSet(path: string): boolean
   /** Live endpoint state, or `undefined` when the host route is not reachable. */
   readStatus(): Promise<EndpointStatus | undefined>
+  publishEventsTest(sessionId: string, message: string): Promise<EventsTestResult>
 }
 
 /** Props the slot hands this component. */
@@ -655,6 +657,11 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
   const [writeError, setWriteError] = useState(false)
   const [status, setStatus] = useState<EndpointStatus>()
   const [statusRead, setStatusRead] = useState(false)
+  const [eventsTest, setEventsTest] = useState<EventsTestResult>()
+  const [eventsTestSessionId, setEventsTestSessionId] = useState('')
+  const [eventsTestMessage, setEventsTestMessage] = useState('请确认你已收到这条来自 DSH MCP Events 的测试消息，并回复当前 Session ID。')
+  const [eventsTestBusy, setEventsTestBusy] = useState(false)
+  const [eventsTestError, setEventsTestError] = useState<string>()
   const live = useRef(true)
 
   const value = snapshot.value
@@ -721,6 +728,21 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
     : status.tokenSource === 'settings' || status.tokenSource === 'config'
   const tokenIsSet = pinnedFromStatus ?? store.secretIsSet('auth.token')
 
+  const publishEventsTest = useCallback(() => {
+    const sessionId = eventsTestSessionId.trim()
+    const message = eventsTestMessage.trim()
+    if (sessionId === '' || message === '') {
+      setEventsTestError('请填写 Session ID 和测试内容。')
+      return
+    }
+    setEventsTestBusy(true)
+    setEventsTestError(undefined)
+    setEventsTest(undefined)
+    void store.publishEventsTest(sessionId, message).then(setEventsTest).catch((error: unknown) => {
+      setEventsTestError(error instanceof Error ? error.message : String(error))
+    }).finally(() => setEventsTestBusy(false))
+  }, [store, eventsTestSessionId, eventsTestMessage])
+
   const pathText = readPath(value, ['http', 'path'])
   // Prefer what the host says it actually bound, then the web-server origin this page
   // knows when the endpoint is mounted-only, then the configuration mirror.
@@ -781,7 +803,36 @@ export function McpSection({ t, store, tokenFile, heading, backToConversation }:
       </nav>
 
       <div className="dshmcp_tabPanel" role="tabpanel" id={`dshmcp-panel-${activeTab}`} aria-labelledby={`dshmcp-tab-${activeTab}`} key={activeTab}>
-      {activeTab === 'overview' && <ReadmeContent />}
+      {activeTab === 'overview' && (
+        <>
+          <ReadmeContent />
+          <section className="dshmcp_group" aria-labelledby="dshmcp-events-test-title">
+            <h3 className="dshmcp_groupTitle" id="dshmcp-events-test-title">{t('diagnostics.title')}</h3>
+            <p className="dshmcp_groupDesc">{t('diagnostics.description')}</p>
+            <label className="dshmcp_label" htmlFor="dshmcp-events-test-session">{t('diagnostics.sessionId')}</label>
+            <input id="dshmcp-events-test-session" className="dshmcp_input" type="text" value={eventsTestSessionId} onChange={(event) => setEventsTestSessionId(event.currentTarget.value)} placeholder="session-..." autoComplete="off" spellCheck={false} />
+            <label className="dshmcp_label" htmlFor="dshmcp-events-test-message">{t('diagnostics.message')}</label>
+            <textarea id="dshmcp-events-test-message" className="dshmcp_textarea" value={eventsTestMessage} onChange={(event) => setEventsTestMessage(event.currentTarget.value)} rows={4} />
+            <button className="dshmcp_btn" type="button" disabled={eventsTestBusy || eventsTestSessionId.trim() === '' || eventsTestMessage.trim() === ''} onClick={publishEventsTest}>
+              {eventsTestBusy ? t('diagnostics.running') : t('diagnostics.run')}
+            </button>
+            {eventsTestError !== undefined && <p className="dshmcp_error">{eventsTestError}</p>}
+            {eventsTest !== undefined && (
+              <div className="dshmcp_diagnostics" aria-live="polite">
+                <p className="dshmcp_note"><strong>{t('diagnostics.published')}</strong></p>
+                <p>{t('diagnostics.testId')}: <code>{eventsTest.testId}</code></p>
+                <p>{t('diagnostics.sessionId')}: <code>{eventsTest.sessionId}</code></p>
+                <p>{t('diagnostics.resourceUri')}: <code>{eventsTest.resourceUri}</code></p>
+                <p>{t('diagnostics.messageId')}: <code>{eventsTest.messageId}</code></p>
+                <p>{t('diagnostics.notification')}: <code>{eventsTest.notification}</code></p>
+                <p className="dshmcp_note">{t('diagnostics.notificationSent')}</p>
+                <p>{t('diagnostics.expectedReply')}: <code>{eventsTest.message}</code></p>
+                <p className="dshmcp_note">{t('diagnostics.timestamp')}: {new Date(eventsTest.publishedAt).toLocaleString()}</p>
+              </div>
+            )}
+          </section>
+        </>
+      )}
 
       {activeTab === 'agentTools' && (
         <section className="dshmcp_group dshmcp_agentToolsMaster">

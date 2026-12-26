@@ -1,11 +1,21 @@
-# DSH-MCP-Server-Pro
+<h1 align="center"><strong>DSH-MCP-Server-Pro</strong></h1>
 
-<p align="center"><a href="README.md">English</a> | 中文</p>
+<p align="center"><a href="README.md">English</a> | <a href="README.zh.md">中文</a></p>
 
 <p align="center">
   <a href="https://github.com/huolinggen/dsh-mcp-server-pro/actions/workflows/ci.yml"><img src="https://github.com/huolinggen/dsh-mcp-server-pro/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/stargazers"><img src="https://img.shields.io/github/stars/huolinggen/dsh-mcp-server-pro?style=flat" alt="GitHub stars"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/network/members"><img src="https://img.shields.io/github/forks/huolinggen/dsh-mcp-server-pro?style=flat" alt="GitHub forks"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/issues"><img src="https://img.shields.io/github/issues/huolinggen/dsh-mcp-server-pro?style=flat" alt="GitHub issues"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/commits/main"><img src="https://img.shields.io/github/last-commit/huolinggen/dsh-mcp-server-pro?style=flat" alt="Last commit"></a>
+  <a href="https://github.com/huolinggen/dsh-mcp-server-pro/releases"><img src="https://img.shields.io/github/v/release/huolinggen/dsh-mcp-server-pro?label=release&color=2f81f7" alt="Release"></a>
   <a href="https://www.npmjs.com/package/@huolinggen/dsh-mcp-server-pro"><img src="https://img.shields.io/npm/v/%40huolinggen%2Fdsh-mcp-server-pro?label=npm" alt="npm version"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/huolinggen/dsh-mcp-server-pro?color=3fb950" alt="MIT License"></a>
+  <a href="https://www.npmjs.com/package/@huolinggen/dsh-mcp-server-pro"><img src="https://img.shields.io/npm/dw/%40huolinggen%2Fdsh-mcp-server-pro?label=downloads%2Fweek" alt="npm weekly downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/huolinggen/dsh-mcp-server-pro?color=3fb950" alt="License: MIT"></a>
+  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" alt="TypeScript"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24-339933?logo=nodedotjs&logoColor=white" alt="Node"></a>
+  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-server-8B5CF6" alt="MCP server"></a>
+  <a href="https://github.com/topics/dsh-plugin"><img src="https://img.shields.io/badge/DSH-plugin-4B8BBE" alt="DSH plugin"></a>
 </p>
 
 **dsh-mcp-server-pro** 将完整的 DeepSeek Harness（DSH）Agent 作为 MCP Server 暴露给外部 AI 客户端。Claude Code、Codex、ChatGPT 或其他 MCP 客户端可以通过标准协议连接本机 DSH，创建和管理会话、读写文件、执行命令，并在 DSH 自己的权限策略与沙箱中完成工作。
@@ -14,7 +24,7 @@
 
 ## 核心能力
 
-- **MCP 接入：** 提供 Streamable HTTP 服务，也提供 stdio 桥接入口。
+- **MCP 接入：** 提供 Streamable HTTP 服务。
 - **会话与工作区：** 创建、查询、组织 DSH 会话和工作区，支持 worktree。
 - **本地执行：** 访问文件、运行命令，并调用 DSH Agent 已注册的工具。
 - **权限管理：** 设置面板可管理工具与 Skill 的允许/禁止策略；执行仍受 DSH 沙箱和审批策略约束。

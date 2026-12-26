@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 
 import { toNodeHandler, toWebRequest, type NodeMcpRequestHandler } from '@modelcontextprotocol/node'
+import { z } from 'zod'
 import {
   McpServer,
   WebStandardStreamableHTTPServerTransport,
@@ -354,6 +355,8 @@ const LEGACY_SESSION_SWEEP_MS = 60 * 1000
 interface LegacySession {
   readonly server: McpServer
   readonly transport: WebStandardStreamableHTTPServerTransport
+  /** Exact resource URIs this client subscribed to using resources/subscribe. */
+  readonly resourceSubscriptions: Set<string>
   /** Last request served on this session, for capacity and idle eviction. */
   lastSeen: number
 }
@@ -430,9 +433,13 @@ class LegacySessionManager {
     this.sweepTimer = timer
   }
 
-  /** Open sessions; the push fanout arms while this is non-zero. */
+  /** Sessions with at least one standard resource subscription. */
   get size(): number {
-    return this.sessions.size
+    let count = 0
+    for (const session of this.sessions.values()) {
+      if (session.resourceSubscriptions.size > 0) count += 1
+    }
+    return count
   }
 
   /** Serve one 2025-era request, opening a session on `initialize`. */
@@ -453,17 +460,20 @@ class LegacySessionManager {
     return await session.transport.handleRequest(request, { parsedBody: body })
   }
 
-  /** Publish one resource update to every live session, best effort. */
-  notifyResourceUpdated(uri: string): void {
+  /** Publish one resource update only to sessions subscribed to this exact URI. */
+  async notifyResourceUpdated(uri: string): Promise<void> {
+    const pending: Promise<void>[] = []
     for (const [sessionId, session] of this.sessions) {
+      if (!session.resourceSubscriptions.has(uri)) continue
       try {
-        void Promise.resolve(session.server.server.sendResourceUpdated({ uri })).catch((error: unknown) => {
+        pending.push(Promise.resolve(session.server.server.sendResourceUpdated({ uri })).catch((error: unknown) => {
           this.log.warn('[dsh-mcp-server-pro] 2025-era push to session %s failed: %s', sessionId, errorText(error))
-        })
+        }))
       } catch (error) {
         this.log.warn('[dsh-mcp-server-pro] 2025-era push to session %s failed: %s', sessionId, errorText(error))
       }
     }
+    await Promise.all(pending)
   }
 
   /**
@@ -537,6 +547,21 @@ class LegacySessionManager {
     try {
       server = await this.createServer(request)
       const created = server
+      const resourceSubscriptions = new Set<string>()
+      // The 2025-era protocol uses explicit per-resource subscriptions. Keep
+      // that state on the same server session whose GET stream carries updates.
+      created.server.setRequestHandler('resources/subscribe', {
+        params: z.object({ uri: z.string().min(1) }),
+      }, async ({ uri }) => {
+        resourceSubscriptions.add(uri)
+        return {}
+      })
+      created.server.setRequestHandler('resources/unsubscribe', {
+        params: z.object({ uri: z.string().min(1) }),
+      }, async ({ uri }) => {
+        resourceSubscriptions.delete(uri)
+        return {}
+      })
       let entry: LegacySession | undefined
       const opened = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
@@ -552,7 +577,7 @@ class LegacySessionManager {
         },
       })
       transport = opened
-      entry = { server: created, transport: opened, lastSeen: Date.now() }
+      entry = { server: created, transport: opened, resourceSubscriptions, lastSeen: Date.now() }
       opened.onerror = (error) => {
         this.log.warn('[dsh-mcp-server-pro] 2025-era transport error:', error.message)
       }
@@ -1063,6 +1088,55 @@ export function registerStatusRoute(input: {
     },
   })
   log.info(`[dsh-mcp-server-pro] settings panel status route registered at ${path}, inside DSH's auth fence`)
+  return dispose
+}
+
+/** Register a DSH-authenticated route for publishing a real MCP Events test message. */
+export function registerEventsTestRoute(input: {
+  readonly connectionFetch: ConnectionFetchLike
+  readonly path: string
+  readonly run: (sessionId: string, message: string) => unknown | Promise<unknown>
+  readonly log: DshLogger
+}): () => void {
+  const { connectionFetch, path, run, log } = input
+  const dispose = connectionFetch.register({
+    path,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        let body: unknown
+        try {
+          body = await request.json()
+        } catch {
+          return new Response(JSON.stringify({ error: 'Request body must be valid JSON' }), {
+            status: 400,
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          })
+        }
+        if (body === null || typeof body !== 'object' || typeof (body as { sessionId?: unknown }).sessionId !== 'string' || typeof (body as { message?: unknown }).message !== 'string') {
+          return new Response(JSON.stringify({ error: 'Request body must contain string fields sessionId and message' }), {
+            status: 400,
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          })
+        }
+        const { sessionId, message } = body as { sessionId: string; message: string }
+        const result = await run(sessionId, message)
+        return new Response(JSON.stringify(result), {
+          status: 200,
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        log.warn('[dsh-mcp-server-pro] MCP Events test publish failed: %s', message)
+        return new Response(JSON.stringify({ error: message }), {
+          status: 502,
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+        })
+      }
+    },
+  })
+  log.info(`[dsh-mcp-server-pro] MCP Events test route registered at ${path}, inside DSH's auth fence`)
   return dispose
 }
 

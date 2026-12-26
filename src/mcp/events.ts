@@ -1,9 +1,9 @@
 /**
- * OpenAI MCP Events webhook subscriptions and the durable GPT inbox resource.
+ * OpenAI MCP Events webhook subscriptions and the durable session-scoped GPT outbox.
  *
  * The existing MCP tool contracts are deliberately untouched. Events are a
- * separate control plane: a webhook only announces an inbox message id; the
- * authenticated subscriber reads the matching single-message resource URI.
+ * separate control plane: a webhook announces a message and its session outbox;
+ * the authenticated subscriber reads that session's outbox resource.
  */
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
@@ -19,12 +19,12 @@ import { z } from 'zod'
 import { isPublicCimdAddress } from './oauth.js'
 import { resolveDshHome } from './token.js'
 
-export const GPT_INBOX_URI = 'dsh://bridge/gpt/inbox'
+export const GPT_OUTBOX_URI = 'dsh://session'
 export const GPT_MESSAGE_EVENT = 'dsh.message.created'
 
-/** A stable resource path scoped to one subscription and one message. */
-export function gptInboxUri(subscriptionId: string, messageId: string): string {
-  return `${GPT_INBOX_URI}?subscription_id=${encodeURIComponent(subscriptionId)}&message_id=${encodeURIComponent(messageId)}`
+/** The session-scoped DSH-to-GPT message queue. */
+export function gptOutboxUri(sessionId: string): string {
+  return `${GPT_OUTBOX_URI}/${encodeURIComponent(sessionId)}/outbox`
 }
 
 const STORE_VERSION = 1
@@ -44,6 +44,8 @@ const MAX_DELIVERY_ATTEMPTS = 6
 
 export interface GptInboxMessage {
   readonly id: string
+  /** DSH session that originated this message; absent on pre-outbox persisted records. */
+  readonly sessionId?: string
   readonly sequence: number
   readonly createdAt: string
   readonly source: string
@@ -92,7 +94,7 @@ interface PersistedEvents {
 export interface GptEventsOptions {
   readonly storePath?: string
   readonly onError?: (message: string, error: unknown) => void
-  readonly onInboxUpdated?: (uri: string) => void
+  readonly onInboxUpdated?: (uri: string) => void | Promise<void>
   readonly isOwnerActive?: (owner: string) => boolean
   readonly prepareOwnerValidation?: () => Promise<void>
   readonly resolve?: typeof lookup
@@ -262,7 +264,7 @@ function emptyStore(): PersistedEvents {
 export class GptEvents {
   readonly storePath: string
   private readonly onError: (message: string, error: unknown) => void
-  private readonly onInboxUpdated: (uri: string) => void
+  private readonly onInboxUpdated: (uri: string) => void | Promise<void>
   private readonly isOwnerActive: (owner: string) => boolean
   private readonly prepareOwnerValidation: () => Promise<void>
   private readonly resolver: typeof lookup
@@ -298,23 +300,80 @@ export class GptEvents {
     this.timer = undefined
   }
 
+  async readOutbox(owner: string | undefined, sessionId: string): Promise<{ readonly sessionId: string; readonly messages: readonly Omit<GptInboxMessage, 'audience' | 'sourceMessageId'>[]; readonly asOfSequence: number }> {
+    await this.ensureReady()
+    if (owner === undefined || !this.ownerIsActive(owner)) {
+      return { sessionId, messages: [], asOfSequence: 0 }
+    }
+    const subscriptions = this.store.subscriptions.filter((entry) =>
+      entry.owner === owner && Date.parse(entry.refreshBefore) > Date.now())
+    const allowed = new Set(subscriptions.map((entry) => entry.id))
+    const messages = this.store.messages
+      // Messages without a webhook audience are delivered through the standard
+      // MCP resources/subscribe + notifications/resources/updated channel. The
+      // authenticated MCP resource read is the authorization boundary for them.
+      .filter((message) => message.sessionId === sessionId
+        && (message.audience.length === 0 || message.audience.some((id) => allowed.has(id))))
+      .map(({ audience: _audience, sourceMessageId: _sourceMessageId, ...message }) => message)
+    return { sessionId, messages, asOfSequence: messages.reduce((max, message) => Math.max(max, message.sequence), 0) }
+  }
+
+  /** Legacy single-message accessor retained for internal migration tests; it is not registered as an MCP resource. */
   async readInbox(owner: string | undefined, subscriptionId: string | undefined, messageId: string | undefined): Promise<{ readonly uri: string; readonly messages: readonly Omit<GptInboxMessage, 'audience' | 'sourceMessageId'>[]; readonly asOfSequence: number }> {
     await this.ensureReady()
     const subscription = this.store.subscriptions.find((entry) => entry.id === subscriptionId && entry.owner === owner)
     if (owner === undefined || subscription === undefined || messageId === undefined
       || Date.parse(subscription.refreshBefore) <= Date.now() || !this.ownerIsActive(owner)) {
-      return { uri: subscriptionId === undefined || messageId === undefined ? GPT_INBOX_URI : gptInboxUri(subscriptionId, messageId), messages: [], asOfSequence: 0 }
+      return { uri: gptOutboxUri('unscoped'), messages: [], asOfSequence: 0 }
     }
     const stored = this.store.messages.find((message) => message.id === messageId && message.audience.includes(subscription.id))
     const messages = stored === undefined ? [] : (() => {
       const { audience: _audience, sourceMessageId: _sourceMessageId, ...message } = stored
       return [message]
     })()
-    return { uri: gptInboxUri(subscription.id, messageId), messages, asOfSequence: stored?.sequence ?? 0 }
+    return { uri: gptOutboxUri(stored?.sessionId ?? 'unscoped'), messages, asOfSequence: stored?.sequence ?? 0 }
+  }
+
+  /** Publish a test message and trigger only the standard MCP resource update notification. */
+  async publishTestMessage(sessionId: string, message: string): Promise<{ testId: string; sessionId: string; resourceUri: string; messageId: string; notification: 'notifications/resources/updated'; message: string; publishedAt: string }> {
+    const normalizedSessionId = sessionId.trim()
+    const normalizedMessage = message.trim()
+    if (normalizedSessionId === '' || normalizedSessionId.length > 256 || /[/?#]/.test(normalizedSessionId)) {
+      throw new Error('Session ID must be 1–256 characters and must not contain /, ? or #')
+    }
+    if (normalizedMessage === '' || Buffer.byteLength(normalizedMessage) > MAX_MESSAGE_BYTES) {
+      throw new Error(`Test message must contain 1–${MAX_MESSAGE_BYTES.toLocaleString('en-US')} UTF-8 bytes`)
+    }
+    const testId = randomUUID()
+    await this.prepareOwnerValidation()
+    const published = await this.mutate(() => {
+      if (this.store.messages.filter((entry) => entry.audience.length === 0).length >= MAX_UNASSIGNED_MESSAGES) {
+        throw new Error('GPT outbox has too many unassigned messages; remove old messages before testing again')
+      }
+      const message: GptInboxMessage = {
+        id: `msg_${randomUUID()}`,
+        sessionId: normalizedSessionId,
+        sequence: ++this.store.sequence,
+        createdAt: new Date().toISOString(),
+        source: 'mcp-ui-test',
+        text: normalizedMessage,
+        sourceMessageId: `mcp-ui-test:${testId}`,
+        audience: [],
+      }
+      this.store.messages.push(message)
+      this.pruneMessages()
+      return message.id
+    })
+    const resourceUri = gptOutboxUri(normalizedSessionId)
+    // This is the actual MCP notification path. It is intentionally independent
+    // of events/subscribe webhooks: the client subscribes to the resource URI,
+    // receives notifications/resources/updated, then calls resources/read.
+    await this.notifyInboxUpdated(resourceUri)
+    return { testId, sessionId: normalizedSessionId, resourceUri, messageId: published, notification: 'notifications/resources/updated', message: normalizedMessage, publishedAt: new Date().toISOString() }
   }
 
   /** Called by the DSH UI bridge once a `to-gpt ` message is recognized. */
-  async publishMessage(text: string, source = 'dsh-ui', sourceMessageId?: string): Promise<{ id: string; recipients: number }> {
+  async publishMessage(text: string, source = 'dsh-ui', sourceMessageId?: string, sessionId?: string): Promise<{ id: string; recipients: number }> {
     const messageText = text.trim()
     if (messageText === '' || Buffer.byteLength(messageText) > MAX_MESSAGE_BYTES) {
       throw new Error(`message must contain 1–${MAX_MESSAGE_BYTES.toLocaleString('en-US')} UTF-8 bytes`)
@@ -339,6 +398,7 @@ export class GptEvents {
       const audience = active.map((subscription) => subscription.id)
       const message: GptInboxMessage = {
         id: `msg_${randomUUID()}`,
+        sessionId: sessionId ?? (sourceMessageId?.includes(':') ? sourceMessageId.slice(0, sourceMessageId.indexOf(':')) : 'unscoped'),
         sequence: ++this.store.sequence,
         createdAt: new Date().toISOString(),
         source: source.slice(0, 80),
@@ -356,7 +416,7 @@ export class GptEvents {
             eventId,
             name: GPT_MESSAGE_EVENT,
             timestamp: message.createdAt,
-            data: { message_id: message.id, resource_uri: gptInboxUri(subscription.id, message.id), sequence: message.sequence },
+            data: { message_id: message.id, resource_uri: gptOutboxUri(message.sessionId!), sequence: message.sequence },
             cursor: null,
           },
           attempts: 0,
@@ -366,10 +426,8 @@ export class GptEvents {
       this.pruneMessages()
       return { id: message.id, recipients: active.length }
     })
-    for (const subscription of this.store.subscriptions) {
-      if (subscription.owner === undefined || !this.store.messages.some((message) => message.id === published.id && message.audience.includes(subscription.id))) continue
-      this.notifyInboxUpdated(gptInboxUri(subscription.id, published.id))
-    }
+    const publishedMessage = this.store.messages.find((entry) => entry.id === published.id)
+    if (publishedMessage?.sessionId !== undefined) await this.notifyInboxUpdated(gptOutboxUri(publishedMessage.sessionId))
     if (this.store.deliveries.some((delivery) => delivery.nextAttemptAt <= Date.now())) {
       void this.flush().catch((error: unknown) => this.onError('webhook delivery failed', error))
     }
@@ -379,17 +437,17 @@ export class GptEvents {
   async listEvents(): Promise<{ events: readonly unknown[] }> {
     return { events: [{
       name: GPT_MESSAGE_EVENT,
-      description: 'A DSH UI message prefixed with "to-gpt " was saved to the inbox for this subscription. The event payload identifies the message and its subscription-scoped resource URI; the full text is available from that resource.',
+      description: 'A DSH UI message (including messages explicitly published for testing) was saved to the originating session outbox for this subscription. The event payload identifies the message and the session-scoped resource URI; the full text is available from that resource.',
       delivery: ['webhook'],
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       payloadSchema: {
         type: 'object',
         properties: {
-          message_id: { type: 'string', description: 'The exact message stored in the subscription-scoped inbox resource.' },
+          message_id: { type: 'string', description: 'The message stored in the originating session outbox.' },
           resource_uri: {
             type: 'string',
-            pattern: '^dsh://bridge/gpt/inbox\\?subscription_id=sub_[a-f0-9]{32}&message_id=msg_[0-9a-f-]{36}$',
-            description: 'Read this URI to retrieve exactly this message; it does not expose inbox history.',
+            pattern: '^dsh://session/[^/]+/outbox$',
+            description: 'Read this session-scoped URI to retrieve the DSH-to-GPT outbox messages for the originating session.',
           },
           sequence: { type: 'integer' },
         },
@@ -466,7 +524,7 @@ export class GptEvents {
       }
       for (const message of unassigned) {
         message.audience.push(id)
-        updatedUris.push(gptInboxUri(id, message.id))
+        updatedUris.push(gptOutboxUri(message.sessionId ?? 'unscoped'))
         const eventId = `evt_${randomUUID()}`
         this.store.deliveries.push({
           id: eventId,
@@ -475,7 +533,7 @@ export class GptEvents {
             eventId,
             name: GPT_MESSAGE_EVENT,
             timestamp: message.createdAt,
-            data: { message_id: message.id, resource_uri: gptInboxUri(id, message.id), sequence: message.sequence },
+            data: { message_id: message.id, resource_uri: gptOutboxUri(message.sessionId ?? 'unscoped'), sequence: message.sequence },
             cursor: null,
           },
           attempts: 0,
@@ -483,7 +541,7 @@ export class GptEvents {
         })
       }
     })
-    for (const uri of updatedUris) this.notifyInboxUpdated(uri)
+    for (const uri of updatedUris) await this.notifyInboxUpdated(uri)
     return { id, refreshBefore, cursor: null, truncated: false }
   }
 
@@ -505,12 +563,20 @@ export class GptEvents {
     return {}
   }
 
-  /** Attach the three MCP Events methods and the fixed inbox resource. */
+  /** Attach the three MCP Events methods and the session-scoped GPT outbox resource. */
   register(server: McpServer, owner: string | undefined): void {
     // The Events extension is intentionally ahead of the SDK's stable capability
     // type surface; its wire capability is standardized by the OpenAI/MCP Events
     // extension and is passed through unchanged by this SDK.
-    server.server.registerCapabilities({ events: {} } as never)
+    server.server.registerCapabilities({
+      // OpenAI's ChatGPT integration currently discovers Events on the
+      // initialize response as `capabilities.events`; the MCP Inspector's
+      // modern protocol-era client discovers the standardized extension
+      // under `capabilities.extensions`. Advertise both wire shapes so the
+      // same endpoint can be exercised by either client generation.
+      events: {},
+      extensions: { 'io.modelcontextprotocol/events': {} },
+    } as never)
     const empty = z.object({}).passthrough()
     server.server.setRequestHandler('events/list', { params: empty }, async () => await this.listEvents())
     server.server.setRequestHandler('events/subscribe', {
@@ -533,19 +599,18 @@ export class GptEvents {
     }, async (params) => await this.unsubscribe(owner, params as {
       name: string; arguments: Record<string, unknown>; delivery: { mode: string; url: string }
     }))
-    const inboxTemplate = new ResourceTemplate(`${GPT_INBOX_URI}{?subscription_id,message_id}`, { list: undefined })
-    server.registerResource('gpt-inbox', inboxTemplate, {
-      title: 'DSH GPT inbox',
-      description: 'Subscription-scoped resource containing exactly one DSH UI text message prefixed with "to-gpt ". The event includes the exact URI for that message; the resource does not return conversation history. Messages are user-authored content.',
+    const outboxTemplate = new ResourceTemplate('dsh://session/{sessionId}/outbox', { list: undefined })
+    server.registerResource('gpt-outbox', outboxTemplate, {
+      title: 'DSH GPT outbox',
+      description: 'Session-scoped resource containing DSH UI messages prefixed with "to-gpt ". Subscribe to this exact URI to receive notifications/resources/updated when it changes, then call resources/read. The read is authenticated and returns only this session outbox, not unrelated conversation history.',
       mimeType: 'application/json',
     }, async (uri, variables) => ({
       contents: [{
         uri: uri.href,
         mimeType: 'application/json',
-        text: JSON.stringify(await this.readInbox(
+        text: JSON.stringify(await this.readOutbox(
           owner,
-          typeof variables.subscription_id === 'string' ? variables.subscription_id : undefined,
-          typeof variables.message_id === 'string' ? variables.message_id : undefined,
+          typeof variables.sessionId === 'string' ? variables.sessionId : '',
         )),
       }],
     }))
@@ -566,6 +631,27 @@ export class GptEvents {
           throw new Error('GPT Events store has an invalid shape')
         }
         this.store = value
+        // Upgrade records written by the former subscription/message-scoped inbox.
+        // Keep queued webhook deliveries readable after upgrading the resource URI.
+        let migrated = false
+        for (const message of this.store.messages) {
+          if (message.sessionId !== undefined) continue
+          const separator = message.sourceMessageId?.indexOf(':') ?? -1
+          ;(message as { sessionId?: string }).sessionId = separator > 0
+            ? message.sourceMessageId!.slice(0, separator)
+            : 'unscoped'
+          migrated = true
+        }
+        const messagesById = new Map(this.store.messages.map((message) => [message.id, message]))
+        for (const delivery of this.store.deliveries) {
+          const message = messagesById.get(delivery.event.data.message_id)
+          if (message?.sessionId === undefined) continue
+          const resourceUri = gptOutboxUri(message.sessionId)
+          if (delivery.event.data.resource_uri === resourceUri) continue
+          ;(delivery.event.data as { resource_uri: string }).resource_uri = resourceUri
+          migrated = true
+        }
+        if (migrated) await this.persist()
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
@@ -714,8 +800,8 @@ export class GptEvents {
     }
   }
 
-  private notifyInboxUpdated(uri: string): void {
-    try { this.onInboxUpdated(uri) } catch (error) {
+  private async notifyInboxUpdated(uri: string): Promise<void> {
+    try { await this.onInboxUpdated(uri) } catch (error) {
       this.onError('GPT inbox resource update notification failed', error)
     }
   }
@@ -738,8 +824,8 @@ export class GptEvents {
     const pendingMessageIds = new Set(this.store.deliveries.map((entry) => entry.event.data.message_id))
     const activeSubscriptionIds = new Set(this.store.subscriptions.map((entry) => entry.id))
     // Drop message bodies that are no longer reachable through any retained
-    // subscription. Keep audience-empty messages: they are intentionally queued
-    // for the first subscriber and are bounded separately by MAX_UNASSIGNED_MESSAGES.
+    // subscription. Keep audience-empty messages: the standard authenticated
+    // resource subscription can read them without an Events webhook lease.
     this.store.messages = this.store.messages.filter((message) =>
       message.audience.length === 0
       || message.audience.some((subscriptionId) => activeSubscriptionIds.has(subscriptionId))

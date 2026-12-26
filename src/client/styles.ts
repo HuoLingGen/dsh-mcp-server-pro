@@ -49,6 +49,9 @@ export const CSS = `
 .dshmcp_rowStack .dshmcp_control{width:100%}
 input[type=text].dshmcp_input,input[type=number].dshmcp_input{box-sizing:border-box;width:100%;max-width:280px;height:30px;padding:0 8px;font-family:inherit;font-size:13px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:7px}
 input.dshmcp_input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
+#dshmcp-events-test-session{max-width:none;width:100%}
+textarea.dshmcp_textarea{box-sizing:border-box;width:100%;min-height:88px;padding:8px;font-family:inherit;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:7px;resize:vertical}
+textarea.dshmcp_textarea:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
 input[type=number].dshmcp_input{max-width:140px;font-variant-numeric:tabular-nums}
 select.dshmcp_input{height:30px;padding:0 6px;font-family:inherit;font-size:13px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:7px}
 input[type=checkbox].dshmcp_check{width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary)}
@@ -60,6 +63,12 @@ button.dshmcp_btn[disabled]{opacity:.5;cursor:default}
 .dshmcp_code{box-sizing:border-box;width:100%;margin:0;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:17px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-l2,var(--dsw-alias-interactive-bg-hover));border:1px solid var(--dsw-alias-border-l1);border-radius:8px;white-space:pre;overflow-x:auto;resize:vertical}
 .dshmcp_error{margin:0;padding:8px 10px;font-size:12px;color:var(--dsw-alias-label-error,var(--dsw-alias-label-primary));background:var(--dsw-alias-bg-error,var(--dsw-alias-interactive-bg-hover));border-radius:8px}
 .dshmcp_note{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:17px}
+.dshmcp_diagnostics{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.dshmcp_diagnosticsList{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.dshmcp_diagnosticsList li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;font-size:12px}
+.dshmcp_diagnosticsList li strong{font-weight:600}
+.dshmcp_diagnosticsList li span{grid-column:1/-1;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;line-height:17px}
+.dshmcp_diagnosticsList li small{grid-column:2;grid-row:1;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
 .dshmcp_readme{display:flex;flex-direction:column;gap:12px;min-width:0;width:100%;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
 .dshmcp_readme>*{max-width:100%;margin-top:0;margin-bottom:0}
 .dshmcp_readme h1,.dshmcp_readme h2,.dshmcp_readme h3,.dshmcp_readme h4{margin-top:16px;font-weight:650;line-height:1.35}

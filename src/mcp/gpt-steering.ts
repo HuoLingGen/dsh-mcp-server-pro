@@ -114,7 +114,7 @@ export function installGptSteering(
       if (oldest !== undefined) pending.delete(oldest)
     }
 
-    const publication = events.publishMessage(parsed.text, 'dsh-ui', key)
+    const publication = events.publishMessage(parsed.text, 'dsh-ui', key, agent.session?.id)
     pending.set(key, publication)
     void publication.then((result) => {
       if (result.recipients === 0) onQueued(message.id)

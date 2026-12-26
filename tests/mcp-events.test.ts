@@ -5,8 +5,9 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { GPT_MESSAGE_EVENT, GptEvents, gptEventsOwner, gptEventsPrincipal, gptInboxUri, validatePublicCallbackAddresses } from '../src/mcp/events.js'
-import { boot, readJsonRpc, rpc, stubDriver, testConfig } from './harness.js'
+import { GPT_MESSAGE_EVENT, GptEvents, gptEventsOwner, gptEventsPrincipal, gptOutboxUri, validatePublicCallbackAddresses } from '../src/mcp/events.js'
+import { EndpointPushes } from '../src/mcp/push.js'
+import { TOKEN, boot, readJsonRpc, rpc, stubDriver, testConfig } from './harness.js'
 
 describe('MCP Events GPT inbox', () => {
   let directory: string
@@ -53,7 +54,7 @@ describe('MCP Events GPT inbox', () => {
     expect(internals.verifiedCallbacks.has('callback-513')).toBe(true)
   })
 
-  it('creates a deterministic subscription, verifies the signed callback, delivers an event, and persists the inbox', async () => {
+  it('creates a subscription and publishes the message on its originating session outbox', async () => {
     const calls: Array<{ headers: Record<string, string>; body: string }> = []
     const onInboxUpdated = vi.fn()
     const post = vi.fn(async (_url: string, headers: Record<string, string>, body: string) => {
@@ -82,15 +83,16 @@ describe('MCP Events GPT inbox', () => {
     expect(calls[0]?.headers['X-MCP-Subscription-Id']).toBe(subscription.id)
     expect(JSON.parse(calls[0]!.body)).toMatchObject({ type: 'verification' })
 
-    const published = await events.publishMessage('请暂停当前任务，先检查这个变更。')
+    const published = await events.publishMessage('请暂停当前任务，先检查这个变更。', 'dsh-ui', 'session-e2e:message-1', 'session-e2e')
     expect(published.recipients).toBe(1)
     expect(onInboxUpdated).toHaveBeenCalledOnce()
+    expect(onInboxUpdated).toHaveBeenCalledWith(gptOutboxUri('session-e2e'))
     await vi.waitFor(() => expect(calls).toHaveLength(2))
 
     const delivered = JSON.parse(calls[1]!.body) as Record<string, unknown>
     expect(delivered).toMatchObject({
       name: GPT_MESSAGE_EVENT,
-      data: { message_id: published.id, resource_uri: gptInboxUri(subscription.id, published.id), sequence: 1 },
+      data: { message_id: published.id, resource_uri: gptOutboxUri('session-e2e'), sequence: 1 },
       cursor: null,
     })
     expect(delivered).not.toHaveProperty('text')
@@ -98,12 +100,105 @@ describe('MCP Events GPT inbox', () => {
     const inbox = await events.readInbox(owner, subscription.id, published.id)
     expect(inbox.messages).toHaveLength(1)
     expect(inbox.messages[0]).toMatchObject({ id: published.id, text: '请暂停当前任务，先检查这个变更。' })
-    expect(inbox.uri).toBe(gptInboxUri(subscription.id, published.id))
+    expect(inbox.uri).toBe(gptOutboxUri('session-e2e'))
 
     const restored = new GptEvents({ storePath, post })
     expect((await restored.readInbox(owner, subscription.id, published.id)).messages).toEqual(inbox.messages)
     const persisted = JSON.parse(await readFile(storePath, 'utf8')) as Record<string, unknown>
     expect(JSON.stringify(persisted)).not.toContain('test-bearer-token')
+  })
+
+  it('publishes the one-click test through standard resources/subscribe notifications without a webhook', async () => {
+    const pushes = new EndpointPushes()
+    const post = vi.fn()
+    const events = new GptEvents({ storePath, post, onInboxUpdated: (uri) => pushes.resourceUpdatedNow(uri) })
+    const own = await boot(stubDriver(), testConfig(), { gptEvents: events, pushes })
+    const controller = new AbortController()
+    try {
+      const initialized = await rpc(own.url, {
+        jsonrpc: '2.0', id: 1, method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: { resources: { subscribe: true } },
+          clientInfo: { name: 'resource-subscription-test', version: '1' },
+        },
+      })
+      expect(initialized.status).toBe(200)
+      const sessionId = initialized.headers.get('mcp-session-id')
+      expect(sessionId).toBeTruthy()
+      await rpc(own.url, {
+        jsonrpc: '2.0', method: 'notifications/initialized',
+      }, { protocolVersion: '2025-06-18', sessionId: sessionId! })
+
+      const resourceUri = gptOutboxUri('session-resource-test')
+      const subscribed = await rpc(own.url, {
+        jsonrpc: '2.0', id: 2, method: 'resources/subscribe', params: { uri: resourceUri },
+      }, { protocolVersion: '2025-06-18', sessionId: sessionId! })
+      expect((await readJsonRpc(subscribed, 2)).result).toEqual({})
+
+      const stream = await fetch(own.url, {
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${TOKEN}`,
+          'mcp-session-id': sessionId!,
+          accept: 'text/event-stream',
+        },
+        signal: controller.signal,
+      })
+      expect(stream.status).toBe(200)
+      expect(stream.headers.get('content-type')).toContain('text/event-stream')
+      const body = stream.body
+      if (body === null) throw new Error('Expected the MCP session event stream')
+      const reader = body.getReader()
+      const notificationPromise = (async () => {
+        let buffer = ''
+        for (;;) {
+          const next = await reader.read()
+          if (next.done) throw new Error('MCP event stream ended before resource update')
+          buffer += new TextDecoder().decode(next.value, { stream: true })
+          for (;;) {
+            const boundary = buffer.indexOf('\n\n')
+            if (boundary < 0) break
+            const frame = buffer.slice(0, boundary)
+            buffer = buffer.slice(boundary + 2)
+            for (const line of frame.split('\n')) {
+              if (!line.startsWith('data:')) continue
+              const payload = JSON.parse(line.slice(5).trim()) as Record<string, unknown>
+              if (payload.method === 'notifications/resources/updated') return payload
+            }
+          }
+        }
+      })()
+
+      const result = await events.publishTestMessage('session-resource-test', '标准 MCP 资源订阅测试消息')
+      expect(result.notification).toBe('notifications/resources/updated')
+      let timeout: ReturnType<typeof setTimeout> | undefined
+      const notification = await Promise.race([
+        notificationPromise,
+        new Promise<never>((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error('Timed out waiting for resource update')), 3_000)
+        }),
+      ]).finally(() => { if (timeout !== undefined) clearTimeout(timeout) })
+      expect(notification.params).toEqual({ uri: resourceUri })
+
+      const read = await rpc(own.url, {
+        jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: resourceUri },
+      }, { protocolVersion: '2025-06-18', sessionId: sessionId! })
+      const readBody = await readJsonRpc(read, 3) as { result?: { contents?: { text?: string }[] } }
+      const outbox = JSON.parse(readBody.result?.contents?.[0]?.text ?? '{}') as { messages?: { id: string; text: string }[] }
+      expect(outbox.messages).toContainEqual({
+        id: result.messageId,
+        sessionId: 'session-resource-test',
+        sequence: 1,
+        createdAt: expect.any(String),
+        source: 'mcp-ui-test',
+        text: '标准 MCP 资源订阅测试消息',
+      })
+      expect(post).not.toHaveBeenCalled()
+    } finally {
+      controller.abort()
+      await own.stop()
+    }
   })
 
   it('is idempotent and can unsubscribe without disturbing other owners', async () => {
@@ -331,7 +426,7 @@ describe('MCP Events GPT inbox', () => {
       .toThrow('private or non-public')
   })
 
-  it('serves Events and the fixed inbox through the authenticated Streamable HTTP endpoint', async () => {
+  it('serves Events and the session-scoped outbox through the authenticated Streamable HTTP endpoint', async () => {
     const delivered: Record<string, unknown>[] = []
     const post = async (_url: string, _headers: Record<string, string>, body: string) => {
       const payload = JSON.parse(body) as Record<string, unknown>
@@ -375,12 +470,12 @@ describe('MCP Events GPT inbox', () => {
       const subscribeBody = await readJsonRpc(subscribed, 3) as { result?: { id?: string } }
       expect(subscribeBody.result?.id).toMatch(/^sub_/)
 
-      const published = await events.publishMessage('来自 DSH UI 的测试消息')
+      const published = await events.publishMessage('来自 DSH UI 的测试消息', 'dsh-ui', 'http-session-test:message-1', 'http-session-test')
       await vi.waitFor(() => expect(delivered).toHaveLength(1))
-      expect(delivered[0]).toMatchObject({ name: GPT_MESSAGE_EVENT, data: { message_id: published.id, resource_uri: gptInboxUri(subscribeBody.result!.id!, published.id) } })
+      expect(delivered[0]).toMatchObject({ name: GPT_MESSAGE_EVENT, data: { message_id: published.id, resource_uri: gptOutboxUri('http-session-test') } })
 
       const read = await rpc(own.url, {
-        jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: gptInboxUri(subscribeBody.result!.id!, published.id) },
+        jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: gptOutboxUri('http-session-test') },
       }, { protocolVersion: '2025-03-26', sessionId })
       const readBody = await readJsonRpc(read, 4) as {
         result?: { contents?: { text?: string }[] }
@@ -390,6 +485,7 @@ describe('MCP Events GPT inbox', () => {
       }
       expect(inbox.messages).toContainEqual({
         id: published.id,
+        sessionId: 'http-session-test',
         sequence: 1,
         createdAt: expect.any(String),
         source: 'dsh-ui',
@@ -411,12 +507,12 @@ describe('MCP Events GPT inbox', () => {
       return { status: 202, body: '' }
     }
     const events = new GptEvents({ storePath, post })
-    const subscription = await events.subscribe(firstPrincipal, {
+    await events.subscribe(firstPrincipal, {
       name: GPT_MESSAGE_EVENT,
       arguments: {},
       delivery: { mode: 'webhook', url: 'https://receiver.example.test/oauth-owner', secret },
     })
-    const published = await events.publishMessage('仅授权 A 可以读取这条消息')
+    await events.publishMessage('仅授权 A 可以读取这条消息')
     const oauth = {
       prepare: async () => {},
       isReservedPath: () => false,
@@ -440,7 +536,7 @@ describe('MCP Events GPT inbox', () => {
       }, { token: firstToken })
       expect(initialized.status).toBe(200)
       const sessionId = initialized.headers.get('mcp-session-id') ?? undefined
-      const uri = gptInboxUri(subscription.id, published.id)
+      const uri = gptOutboxUri('unscoped')
 
       const readAsFirst = await rpc(endpoint.url, {
         jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri },

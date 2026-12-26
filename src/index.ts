@@ -9,6 +9,7 @@ import {
   createRequestHandler,
   isLoopbackHost,
   mountOnWebServer,
+  registerEventsTestRoute,
   registerStatusRoute,
   startListener,
   type ConnectionLike,
@@ -25,7 +26,7 @@ import { GptEvents, gptEventsPrincipal } from './mcp/events.js'
 import { installGptSteering } from './mcp/gpt-steering.js'
 import type { ConnectionInfo, ToolDeps } from './mcp/tools.js'
 import { installSettingsPagePolicy } from './settings.js'
-import { STATUS_ROUTE, type EndpointStatus } from './status.js'
+import { EVENTS_TEST_ROUTE, STATUS_ROUTE, type EndpointStatus } from './status.js'
 
 /** Cordis plugin name. */
 export const name = 'dsh-mcp-server-pro'
@@ -552,13 +553,24 @@ export function apply(ctx: Context, config: unknown): void {
       // exactly as long as the connection service is available here. Nothing
       // else needs to remember to take it down.
       connectionCtx.effect(
-        () =>
-          registerStatusRoute({
+        () => {
+          const stopStatus = registerStatusRoute({
             connectionFetch: connection.fetch,
             path: STATUS_ROUTE,
             build: settingsStatus,
             log,
-          }),
+          })
+          const stopDiagnostics = registerEventsTestRoute({
+            connectionFetch: connection.fetch,
+            path: EVENTS_TEST_ROUTE,
+            run: async (sessionId: string, message: string) => await gptEvents.publishTestMessage(sessionId, message),
+            log,
+          })
+          return () => {
+            stopDiagnostics()
+            stopStatus()
+          }
+        },
         'dsh-mcp-server-pro status route',
       )
     })

@@ -1,2 +1,2 @@
-npm run build:client
+pnpm run build:client
 pause

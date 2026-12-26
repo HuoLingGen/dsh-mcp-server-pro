@@ -11,8 +11,8 @@
 
 1. 不启动 DSH 本地 AI 对这条消息的推理。
 2. 不取消 DSH 正在执行的长任务。
-3. 尽快将消息送入独立 GPT Inbox，并通过 MCP Events 通知已订阅的 ChatGPT。
-4. GPT 收到事件后读取固定资源前缀 `dsh://bridge/gpt/inbox` 对应的订阅专属 URI，获取完整消息。
+3. 尽快将消息送入 session-scoped GPT Outbox，并通过 MCP Events 通知已订阅的 ChatGPT。
+4. GPT 收到事件后读取 `dsh://session/{sessionId}/outbox`，获取该 DSH 会话的待处理消息。
 5. 不修改 `session_prompt`、`dsh_tool_call`、`dsh_tool_list` 等现有工具的参数和返回契约。
 6. 不通过浏览器桥接，不复制历史上下文。
 
@@ -48,13 +48,13 @@
 
 ## 3. 固定资源与事件
 
-固定资源 URI 前缀：
+当前固定资源模板：
 
-`dsh://bridge/gpt/inbox`
+`dsh://session/{sessionId}/outbox`
 
-每个订阅的完整 URI 带独立查询参数，例如：
+完整 URI 示例：
 
-`dsh://bridge/gpt/inbox?subscription_id=sub_<32位十六进制ID>&message_id=msg_<UUID>`
+`dsh://session/session-e892dfbf-b82c-4eb1-8cae-83f90e021b5b/outbox`
 
 事件名称：
 
@@ -65,12 +65,12 @@
 ~~~json
 {
   "message_id": "msg_...",
-  "resource_uri": "dsh://bridge/gpt/inbox?subscription_id=sub_0123456789abcdef0123456789abcdef&message_id=msg_01234567-89ab-cdef-0123-456789abcdef",
+  "resource_uri": "dsh://session/session-e892dfbf-b82c-4eb1-8cae-83f90e021b5b/outbox",
   "sequence": 12
 }
 ~~~
 
-完整消息保存在资源中。事件只负责唤醒和定位，不把正文混入通知，也不改变现有工具结果。资源 URI 同时绑定订阅 ID 和单条消息 ID；一次读取只返回这一条消息，不返回 Inbox 历史。
+完整消息保存在资源中。事件只负责唤醒和定位，不把正文混入通知，也不改变现有工具结果。资源按 DSH session 隔离；一次读取返回该会话中当前认证 owner 有权读取的消息集合。
 
 Inbox 消息包含：
 
@@ -83,7 +83,7 @@ Inbox 消息包含：
 
 - OAuth grant principal 区分不同授权，但同一授权仍可能被多个 ChatGPT 对话复用；因此不能只按 principal 隔离 Inbox。
 - 每个事件订阅都有独立 `subscription_id`，消息 audience 保存订阅 ID，而不是 OAuth principal。
-- 资源模板使用固定 URI 前缀、订阅 ID 和消息 ID 查询参数；读取时同时验证当前认证 principal、订阅所有者和消息 audience 一致，且只返回指定的一条消息。
+- 资源 URI 使用 DSH `sessionId` 定位会话；读取时同时验证当前认证 principal、订阅所有者和消息 audience 一致，且只返回该会话中授权给当前 owner 的消息。
 - DSH UI 的 `to-gpt` 没有携带 ChatGPT 对话 ID，服务器无法识别浏览器当前前台标签页。当前采用“最近一次激活（新建或刷新）的有效订阅作为唯一目标”的明确规则，不向所有 ChatGPT 会话广播。
 - 这是单一当前目标的启发式选择，不是浏览器活动标签页检测；如果多个 ChatGPT 对话同时刷新订阅，最后完成激活的订阅会成为目标。
 
@@ -132,7 +132,7 @@ Inbox 消息包含：
 
 | 文件 | 职责 |
 |---|---|
-| `src/mcp/events.ts` | 固定资源前缀与订阅专属资源 URI、事件目录、订阅/取消订阅、Webhook 验证/签名/重试、持久化 Inbox |
+| `src/mcp/events.ts` | Session Outbox 资源模板与消息队列、事件目录、订阅/取消订阅、Webhook 验证/签名/重试、持久化消息 |
 | `src/mcp/gpt-steering.ts` | DSH UI `to-gpt ` 识别、立即移除本地 Inbox、pre-step 兜底 |
 | `src/mcp/http.ts` | 在共享 MCP Server factory 注册 Events 能力、方法和资源 |
 | `src/mcp/oauth.ts` | 稳定 OAuth principal、refresh grant 生命周期验证、启动状态准备 |
@@ -230,6 +230,69 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 
 **下一步：** 在普通 Windows PowerShell 终端运行 `pnpm test`（或由用户授权的 CI 运行环境执行）；获得只读 `plugin_manager.list_plugins` 权限后核实实际加载版本，再进行经过用户确认的 Events 端到端验收。
 
+## 10. 使用 MCP Inspector 验证 OpenAI MCP Events
+
+### 10.1 Inspector 版本与连接
+
+使用支持 Events 扩展的新版 Inspector（需要 Node.js 22.23.4+、24.22.1+ 或 26.12.1+）：
+
+```powershell
+npx --yes @modelcontextprotocol/inspector@latest
+```
+
+在 Servers 中添加 DSH MCP Server：
+
+- Transport：Streamable HTTP
+- URL：`http://127.0.0.1:8790/mcp`
+- Authentication：使用当前 DSH MCP endpoint 实际启用的认证方式；静态 Bearer 模式在 Headers 中设置 `Authorization: Bearer <token>`，OAuth 模式使用 Inspector 的 OAuth 设置，不要混用。
+- Server Settings → Protocol Era：选择 `modern`。
+- Server Settings → Advertised Extensions：确认客户端也声明 `io.modelcontextprotocol/events`（MCP Events 要求客户端与服务器双方显式 opt-in）。
+
+连接后应出现 Events 标签。Protocol 标签中的 `server/discover` 响应应声明 `capabilities.extensions.io.modelcontextprotocol/events`；客户端请求元数据也应声明相同 extension。Events 标签应列出 `dsh.message.created`，其 delivery 应包含 `webhook`。如果 Events 标签不存在，先不要测试订阅：检查是否仍连接到旧构建、Protocol Era 是否为 modern，以及 `server/discover` 是否返回上述 capability。
+
+### 10.2 配置 Inspector Webhook 接收地址
+
+DSH 只向公网 HTTPS callback 投递，Inspector 默认的 `127.0.0.1:6274` 不能直接作为 callback。启动一个只转发 Inspector UI 端口的 HTTPS 隧道，例如：
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:6274
+```
+
+将命令输出的 `https://...trycloudflare.com` 地址填入 Inspector → Client Settings → Webhook receiver。也可以在启动 Inspector 时使用 `--webhook-public-address <https-public-url>`。不要把隧道域名加入 Inspector 的 `MCP_INSPECTOR_ALLOWED_HOSTS` 或 `ALLOWED_ORIGINS`；隧道只需要把 webhook 请求转发到本机 Inspector，不应公开 Inspector 管理页面。
+
+### 10.3 建立订阅并验证 challenge
+
+1. 打开 Events 标签，选择 `dsh.message.created`。
+2. Arguments 保持空对象 `{}`。
+3. Delivery mode 选择 `webhook`。
+4. 选择 **Use the Inspector's receiver**，让 Inspector 自动填写 callback URL 并生成 `whsec_` 签名密钥。
+5. 点击 Subscribe。
+6. 成功标准：订阅卡片显示 active，Protocol 中 `events/subscribe` 返回 `id` 和 `refreshBefore`；Network 中 callback challenge 返回 2xx，且服务器接受 challenge 回显。
+
+如果返回 `Callback endpoint verification failed`，先检查公网 HTTPS 隧道、Inspector Client Settings 的 Webhook receiver 地址和隧道是否仍在线。不要改成 HTTP callback 或关闭服务器的公网地址校验。
+
+### 10.4 触发真实事件
+
+**不要用设置面板里现有的“资源通知测试”按钮验证 MCP Events。** 那个按钮专门验证 `notifications/resources/updated`，不会创建 `dsh.message.created` webhook delivery。
+
+要验证 MCP Events：
+
+1. 保持 Inspector Events 订阅为 active。
+2. 在 DSH UI 中打开目标 Session，发送一条以 `to-gpt ` 开头的消息，例如：`to-gpt MCP Inspector Events 测试，请确认收到并报告当前 Session ID。`
+3. 在 Inspector Events → Occurrences 中应出现 `dsh.message.created`，payload 至少包含 `message_id`、`resource_uri`、`sequence`，且 schema validation 通过。
+4. 在 Protocol / Network 中确认 webhook 投递成功（Inspector receiver 返回 2xx）。
+5. 在 Resources 标签读取 payload 中的 `resource_uri`，确认完整消息正文位于该 session 的 Outbox。
+
+### 10.5 取消订阅
+
+在 Events 订阅卡片点击 Unsubscribe，确认 Protocol 中收到 `events/unsubscribe` 且服务器返回空 result。随后再次从 DSH UI 发送 `to-gpt ` 消息，Inspector 不应再收到该订阅的事件。
+
+### 10.6 能力边界
+
+- Inspector Events 标签验证的是 `events/list`、`events/subscribe`、Webhook challenge、签名投递和 `events/unsubscribe`，不是 Resource 的 `resources/subscribe`。
+- Resource 更新通知仍应在 Resources 标签单独验证；两套机制可以并存，但不能把一个测试的成功当作另一个测试成功。
+- Inspector 的 webhook receiver 是测试客户端。Inspector 测试成功不等于 ChatGPT 已经订阅；真实 ChatGPT 端到端仍需在符合条件的 ChatGPT 云端对话中单独验证。
+
 ### 9.5 空闲失效订阅回收
 
 - 静态审查发现：原 `flush()` 只会在遍历待投递 webhook 时清理过期或授权失效的订阅。如果订阅没有待投递记录，它可能一直留在持久化 store 中并占用 `MAX_SUBSCRIPTIONS` 配额。
@@ -313,3 +376,33 @@ Vitest 在当前 DSH 执行沙箱中因 Vite 的 Windows 路径解析调用触�
 - 构建补充验证：`pnpm run build` 被全局 pnpm store operation lock 的 Windows Access Denied 阻止；改用 `npm run build` 后服务端与客户端构建均成功，`lib/index.js` 为 567.70 kB、客户端 bundle 为 286,998 bytes；随后 `node --input-type=module -e "await import('./lib/index.js')"` 成功。构建仍有上游依赖 DTS 相对模块声明 warning，以及 README `logo-light.png` overview marker warning，均已如实保留，不能称为零警告构建。
 - `/oauth/revoke` 已实现，但仍需运行时测试和实际 MCP 客户端互操作验证。barrier 可在成功写入 barrier 后覆盖后续 token-store 持久化失败/崩溃；若连 barrier 文件本身都无法写入，撤销请求会失败并保持 token 原状，不能宣称磁盘完全不可写时仍能跨崩溃保证撤销。barrier 恢复会全局清空 OAuth token store，可能要求所有 OAuth 客户端重新授权。
 - 本轮没有执行真实 OAuth 授权、真实 webhook、插件重载、远端部署或发布；没有读取任何凭据。当前代码改动尚待运行时测试验证。
+
+### 9.14 2026-12-27 GPT Resource 改为 Session Outbox
+
+- 已将 MCP Resources 中原来的 `DSH GPT inbox Template` 完全替换为 `DSH GPT outbox`，不再注册 `dsh://bridge/gpt/inbox{?subscription_id,message_id}`。
+- 新资源模板：`dsh://session/{sessionId}/outbox`。完整 URI 示例：`dsh://session/session-e892dfbf-b82c-4eb1-8cae-83f90e021b5b/outbox`。
+- `to-gpt ` 入口现在把真实 DSH `agent.session.id` 传入 `GptEvents.publishMessage()`；消息持久化 `sessionId`，Webhook `resource_uri` 与 `notifications/resources/updated` 均指向该会话的 `/outbox`。
+- `/outbox` 返回该 session 下、且 audience 属于当前已认证 ChatGPT owner 的消息集合，包含 `sessionId`、消息 ID、序号、时间、来源和正文；不返回其他会话或其他 owner 的消息。
+- 对旧版持久化记录增加兼容迁移：优先从原始 `sourceMessageId` 前缀恢复 session ID；无法恢复的旧记录归入 `unscoped`。未完成的旧 webhook delivery 会在加载时把 `resource_uri` 更新为新 outbox 路径后再投递。
+- MCP Events 事件名 `dsh.message.created` 保持不变；其 payload 的 `resource_uri` 现在指向 session outbox。Webhook 与 MCP Resources Subscription 是两条独立通知机制，仍然分别工作。
+- 静态验证：`pnpm exec tsc --noEmit` 通过；Vitest 启动阶段仍因 Vite/Windows 路径处理触发 `spawn EPERM`，没有进入测试收集，不能记为测试通过。真实 Inspector `resources/subscribe` 与 DSH UI `to-gpt` 端到端验证仍待执行。
+
+### 9.15 2026-12-27 一键测试改为指定 Session 与自定义内容
+
+- 概览页的 MCP Events 测试面板增加目标 `Session ID` 输入框和消息内容多行输入框，不再生成虚构的 `mcp-events-test-*` Session。
+- 浏览器通过 DSH 授权的 POST `/api/dsh-mcp-server-pro/events-test` 发送 JSON `{ sessionId, message }`；服务端校验请求结构，再由 `GptEvents.publishTestMessage(sessionId, message)` 写入同一个消息管线。
+- 测试消息的 `sessionId` 使用用户填写值；事件和资源更新 URI 指向 `dsh://session/{sessionId}/outbox`。响应明确返回 `sessionId`、`resourceUri`、`messageId`、事件名、接收订阅数和实际正文。
+- 测试面板显示实际目标 Outbox URI，空 Session ID 或空消息时禁止发送；后端仍执行 Session ID 与消息长度校验。
+- 静态验证：`pnpm exec tsc --noEmit` 与 `git diff --check` 通过。浏览器 UI、真实 webhook 与 Inspector 订阅通知尚未做运行时联调。
+
+### 9.16 2026-12-27 一键测试切换到 MCP 标准资源订阅通知
+
+- 用户明确要求使用标准 `resources/subscribe` / `notifications/resources/updated`，而不是通过 `events/subscribe` 的 Webhook 投递来完成一键测试。现已将两条通道分离：一键测试只写入 Outbox 并触发标准资源更新通知，不创建 Webhook delivery，也不调用外部回调地址。
+- 发现旧式 2025 MCP Session 的 `resources/subscribe` handler 原先只是空操作，且 `LegacySessionManager` 将更新通知广播给所有会话。现改为每个 MCP Session 维护 URI 订阅集合：`resources/subscribe` 添加 URI，`resources/unsubscribe` 删除 URI；只有订阅了完全相同 URI 的 Session 才收到 `notifications/resources/updated`。
+- `GptEvents.publishTestMessage()` 现在直接持久化带唯一 testId 的测试消息，随后调用统一的资源更新回调；返回的通知名称为 `notifications/resources/updated`。它不调用 `publishMessage()`，因此不会排入或触发 Webhook 投递。
+- 普通 `to-gpt` 消息写入 Outbox 后也会触发对应 session URI 的资源更新回调；若另行配置 MCP Events Webhook，Webhook 仍作为独立扩展通道工作，不再是标准资源订阅通知的前置条件。
+- Outbox 对 audience 为空的消息允许已认证 MCP owner 读取；带 audience 的消息仍按现有 Events subscription owner 规则读取。资源更新推送按 URI 精确过滤；资源 URI 示例：`dsh://session/session-resource-test/outbox`。
+- 新增协议级回归用例：初始化 2025-06-18 MCP Session、发起 `resources/subscribe`、打开 GET SSE stream、点击测试发布、断言收到 `notifications/resources/updated` 且 URI 精确匹配，再调用 `resources/read` 验证正文；同时断言测试过程没有调用 Webhook post。
+- 静态验证：服务端 `tsc --noEmit` 通过；客户端 `tsc -p tsconfig.client.json` 通过；`npm run build` 成功；`git diff --check` 通过。构建仍有上游 Cordis 相对模块声明 warning 和既有 README `logo-light.png` marker warning。
+- Vitest 两次尝试均未进入测试收集：Vite 在 DSH Windows 沙箱中调用 `spawn` 时返回 `EPERM`；切换 `--configLoader=runner` 后仍因 Vite `windowsSafeRealPathSync` 子进程调用 `spawn EPERM` 失败。因此新协议级用例尚未实际执行通过，不能记为测试通过。
+- 尚未在真实 MCP Inspector / ChatGPT 客户端打开资源订阅并验证实际通知；未重载插件、未重启服务、未提交 Git。工作区原有用户未提交修改全部保留。- 通知回调已改为可等待：一键测试等待旧式 Session 的 sendResourceUpdated() Promise 完成后才返回；现代 subscriptions/listen 通道仍由共享事件总线同步发布。此处表示服务端完成通知发送调用，不等于客户端应用层已确认读取。
