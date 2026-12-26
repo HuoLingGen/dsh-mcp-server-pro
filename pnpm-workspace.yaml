@@ -22,3 +22,8 @@ verifyDepsBeforeRun: false
 # harness repo); mirroring it here keeps a plain `pnpm install` in this checkout
 # from doing the same.
 autoInstallPeers: false
+
+# Keep security-sensitive transitive packages on patched release lines.
+overrides:
+  '@hono/node-server': ^2.1.3
+  source-map-js: ^1.2.2
