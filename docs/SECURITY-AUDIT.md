@@ -588,3 +588,62 @@ argument as F2), but it means the `allow` policy should be read as covering this
 - The Desktop browser-access gate's "ordinary browser enabled" branch was not observed (this machine has
   it disabled); the claim that a mounted route then reaches the plugin's bearer check is from source.
 - Behavior under `DSH_PERMISSION_MODE` overrides and on non-macOS hosts was not exercised.
+
+---
+
+## Dependency advisory follow-up — 2026-12-26
+
+This follow-up audits the dependency tree of the current TypeScript package, separately from the historical source-level findings above.
+
+### Snapshot and method
+
+| Fact | Value |
+| --- | --- |
+| Package | `@huolinggen/dsh-mcp-server-pro@0.63.4` |
+| Audited source revision | `236a69556219745d4d796331cb02de64c4d37758` |
+| Node | `v24.22.1` |
+| Package manager | `pnpm 10.8.0` |
+| Lockfile | `pnpm-lock.yaml` |
+| Audit commands | `pnpm audit --prod`; `pnpm audit` |
+| Dependency audit result | Both commands: `No known vulnerabilities found`; JSON metadata: 0 critical, 0 high, 0 moderate, 0 low, 172 total dependency records |
+
+The first audit reproduced the four advisories supplied by the third-party report and also found vulnerable transitive packages. The lockfile was then updated, the actual installed versions were checked, and both production-only and full audits were rerun.
+
+### Reported advisories and remediation
+
+| Advisory | Original locked version | Fix / reachability assessment | Resolved version |
+| --- | --- | --- | --- |
+| [GHSA-46jr-4wx8-v453](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-46jr-4wx8-v453) — MCP request validation memory exhaustion | `@modelcontextprotocol/server@2.1.0` | Fixed upstream from `2.3.0`. In addition to upgrading, set `maxToolInputElements`; this option is not enabled by default. The project now sets it to `10_000` and caps the authenticated JSON request body at 4 MiB. | `2.6.0` |
+| [GHSA-jm63-cq47-j5jp](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-jm63-cq47-j5jp) — shared HTTP transport/server cross-client message delivery | `@modelcontextprotocol/server@2.1.0` | Fixed upstream from `2.3.0`. Source review found the modern handler uses `createMcpHandler(factory)` with a new server per request; the legacy manager creates a server and transport per session. The known shared-instance trigger is not present in these paths. | `2.6.0` |
+| [GHSA-rvq5-wwqv-78pq](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-rvq5-wwqv-78pq) — bearer token accepted for another service | `@modelcontextprotocol/server@2.1.0` | Fixed upstream from `2.3.0`; the advisory requires audience/resource validation when using the SDK bearer-auth helpers. This project uses its own auth path, not `requireBearerAuth()` or `verifyBearerToken()`. `validateAccessToken()` requires `entry.resource === current.resource` and a non-expired token. | `2.6.0` |
+| [GHSA-mrhx-c7xc-m3w5](https://osv.dev/vulnerability/GHSA-mrhx-c7xc-m3w5) — Zod constrained-collection memory exhaustion | `zod@4.6.5` | Zod 4.6.5 is in the affected range; fixed from `4.6.6`. | `4.6.7` |
+| [GHSA-82fw-gwwq-j7x9](https://github.com/vitest-dev/vitest/security/advisories/GHSA-82fw-gwwq-j7x9) — Vitest mock redirect path traversal / arbitrary file read | `vitest@3.2.7`, `@vitest/mocker@3.2.7` | Fixed in Vitest 4.1.11. The later Windows backslash bypass [GHSA-xp26-3454-mjgp](https://github.com/vitest-dev/vitest/security/advisories/GHSA-xp26-3454-mjgp) is fixed in 4.1.12, so 4.1.12 was selected. Dev-only; it does not ship as a runtime dependency. | `4.1.12` |
+
+### Additional transitive findings from the first audit
+
+| Package / finding | First observed version | Fix applied | Resolved version |
+| --- | --- | --- | --- |
+| `@hono/node-server` double-decoding static path middleware bypass ([GHSA-rmxm-3fg6-px4f](https://github.com/honojs/node-server/security/advisories/GHSA-rmxm-3fg6-px4f)) | `1.19.17` | pnpm override to `^2.1.3` (the MCP Node adapter declares compatibility with `^1.19.9 || ^2.1.3`) | `2.2.0` |
+| `@hono/node-server` backslash path separator bypass ([GHSA-jpvv-r467-5p4w](https://github.com/advisories/GHSA-jpvv-r467-5p4w)) | `1.19.17` | Same override; 2.x is beyond the patched `1.19.18` floor | `2.2.0` |
+| Vite network-exposed dev-server remote code execution ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)) | `7.3.6` | Explicit dev dependency upgrade; patched from `7.3.8`. This is dev-only and the exploit condition requires the Vite dev server to be exposed to the network. | `7.3.8` |
+| Vite / `launch-editor` Windows command argument and path handling advisories (including [GHSA-698v-4r3x-3vcv](https://github.com/advisories/GHSA-698v-4r3x-3vcv)) | `7.3.6` | Vite `7.3.8`, beyond the `7.3.7` patch floor reported by the audit | `7.3.8` |
+| `source-map-js` indexed source-map section offset event-loop DoS | `1.2.1` | pnpm override to `^1.2.2` | `1.3.0` |
+
+### Code changes
+
+- `src/mcp/http.ts`: `MAX_REQUEST_BYTES` is now 4 MiB; `MAX_TOOL_INPUT_ELEMENTS` is 10,000 and is passed to every `McpServer` created by the shared factory.
+- `tests/mcp-endpoint.test.ts`: adds checks for the finite limits and for rejecting a tool call whose argument object exceeds the element budget.
+- `package.json` / `pnpm-lock.yaml`: update the MCP SDK, Zod and Vitest; add a direct Vite dev dependency; override the vulnerable Hono adapter and source-map parser transitive resolutions.
+
+### Validation and limitations
+
+- `pnpm audit --prod`: **passed**, no known vulnerabilities.
+- `pnpm audit`: **passed**, no known vulnerabilities.
+- `pnpm run typecheck`: **passed** (`tsc --noEmit` and client TypeScript project).
+- `vitest run tests/mcp-endpoint.test.ts`: **not executed**. In the DSH sandbox, Vite's Windows network-drive probe and esbuild's transform service both fail when Node attempts to spawn a child process (`EPERM`). Retrying with Vitest's native config loader and thread pool did not remove the esbuild spawn restriction. This is an execution-environment limitation, not a passing test result; rerun the test suite from a normal local terminal where child-process execution is permitted.
+- The package audit is based on the committed lockfile and npm advisory database at audit time; it does not prove that the deployed DSH installation has already been rebuilt or restarted with these package versions.
+
+### Commits
+
+- `e781d17b2c8193b18b6bbcfb3bed91eafcaf3582` — patch MCP SDK, Zod and Vitest advisories; add request and tool-input bounds.
+- `236a69556219745d4d796331cb02de64c4d37758` — patch Hono, Vite and source-map-js transitive advisories.
