@@ -1,4 +1,5 @@
-import README_ZH from '../../README.zh.md'
+import { useEffect, useState } from 'react'
+import { README_ROUTE } from '../status.js'
 
 function escapeHtml(value: string): string {
   return value
@@ -105,5 +106,29 @@ function renderMarkdown(markdown: string): string {
 
 /** Render the repository's Chinese README as the Overview tab's source of truth. */
 export function ReadmeContent() {
-  return <article className="dshmcp_readme" dangerouslySetInnerHTML={{ __html: renderMarkdown(README_ZH) }} />
+  const [markdown, setMarkdown] = useState<string>()
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void fetch(README_ROUTE, { headers: { accept: 'application/json' }, cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`README request failed: ${response.status}`)
+        const payload: unknown = await response.json()
+        if (typeof payload !== 'object' || payload === null || !('content' in payload) || typeof payload.content !== 'string') {
+          throw new Error('README response has an invalid shape')
+        }
+        if (active) setMarkdown(payload.content)
+      })
+      .catch(() => {
+        if (active) setFailed(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  if (failed) return <p className="dshmcp_note">无法从插件运行目录读取 README.zh.md。</p>
+  if (markdown === undefined) return <p className="dshmcp_note">正在读取 README.zh.md…</p>
+  return <article className="dshmcp_readme" dangerouslySetInnerHTML={{ __html: renderMarkdown(markdown) }} />
 }

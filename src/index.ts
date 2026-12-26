@@ -1,4 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { Config, normalizeConfig, optional, plainConfig, type Config as DshAsMcpConfig } from './config.js'
 import { DshDriver } from './dsh/driver.js'
@@ -25,7 +28,7 @@ import { GptEvents, gptEventsPrincipal } from './mcp/events.js'
 import { installGptSteering } from './mcp/gpt-steering.js'
 import type { ConnectionInfo, ToolDeps } from './mcp/tools.js'
 import { installSettingsPagePolicy } from './settings.js'
-import { STATUS_ROUTE, type EndpointStatus } from './status.js'
+import { README_ROUTE, STATUS_ROUTE, type EndpointStatus } from './status.js'
 
 /** Cordis plugin name. */
 export const name = 'dsh-mcp-server-pro'
@@ -552,13 +555,43 @@ export function apply(ctx: Context, config: unknown): void {
       // exactly as long as the connection service is available here. Nothing
       // else needs to remember to take it down.
       connectionCtx.effect(
-        () =>
-          registerStatusRoute({
+        () => {
+          const disposeStatus = registerStatusRoute({
             connectionFetch: connection.fetch,
             path: STATUS_ROUTE,
             build: settingsStatus,
             log,
-          }),
+          })
+          const disposeReadme = connection.fetch.register({
+            path: README_ROUTE,
+            methods: ['GET'],
+            requestBody: 'buffered',
+            fetch: async () => {
+              try {
+                // The manifest and README are siblings of both src/ and lib/.
+                // Read on every request so the panel always reflects the file
+                // shipped with the installed plugin, not a build-time snapshot.
+                const readmePath = join(dirname(fileURLToPath(import.meta.url)), '..', 'README.zh.md')
+                const content = await readFile(readmePath, 'utf8')
+                return new Response(JSON.stringify({ content }), {
+                  status: 200,
+                  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+                })
+              } catch (error) {
+                log.warn('[dsh-mcp-server-pro] could not read README.zh.md for the settings panel', error)
+                return new Response('README.zh.md is unavailable', {
+                  status: 404,
+                  headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+                })
+              }
+            },
+          })
+          log.info(`[dsh-mcp-server-pro] runtime README route registered at ${README_ROUTE}, inside DSH's auth fence`)
+          return () => {
+            disposeReadme()
+            disposeStatus()
+          }
+        },
         'dsh-mcp-server-pro status route',
       )
     })
