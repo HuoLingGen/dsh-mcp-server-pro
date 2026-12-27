@@ -51,7 +51,7 @@ The test session was exercised through direct external MCP tool calls, then its 
 - Several consecutive successful external calls were grouped under the same turn/step; no duplicate `turn/start` or `step/start` appeared within those turns.
 - A second external batch opened as turn 2 after turn 1 was explicitly closed; turn 2 also closed normally.
 - A deliberate read of a nonexistent workspace file produced a recorded `tool/result` with `error: true`. A subsequent PowerShell call succeeded, showing that the session tool path remained usable after the error.
-- The raw event snapshot taken while the final audit call was still executing showed four `turn/start` and four `step/start`, with three corresponding end events. The subsequent assistant close wrote `step/end` at seq 112 and `turn/end` at seq 113, balancing the final session at four starts and four ends for both lifecycle event types. `session_status` then reported `openTurn: null`, `openStep: null`, and `lastTurn.reason.kind: completed`.
+- The raw event snapshot taken while the audit call for the first four turns was still executing showed four `turn/start` and four `step/start`, with three corresponding end events. The subsequent assistant close wrote `step/end` at seq 112 and `turn/end` at seq 113, balancing those four turns. Later test and documentation commands ran in turn 5; that turn was also explicitly closed (step/turn end at seq 180/181). The final `session_status` reported `openTurn: null`, `openStep: null`, and `lastTurn.reason.kind: completed`.
 - One `agent/inbox/spliced` event was observed with `target: "next-step"` (seq 28). It was not a `next-turn` event.
 
 ## Coverage limitation
