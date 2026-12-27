@@ -652,6 +652,10 @@ export function createOAuthServer(input: {
     if (tokensReady !== undefined) return tokensReady
     tokensReady = (async () => {
       try {
+        // Refresh-token records refer to registered OAuth clients. The token
+        // endpoint can be reached before the general request handler's startup
+        // preparation, so restoration itself must wait for the client registry.
+        await clientsReady
         try {
           const barrier = await lstat(revocationBarrierFile)
           if (!barrier.isFile() || barrier.isSymbolicLink()) throw new Error('OAuth revocation barrier is not a regular file')
@@ -677,7 +681,6 @@ export function createOAuthServer(input: {
         const current = identity()
         if (!current.enabled) return
         if (value.version !== 1 && value.version !== 2) throw new Error('OAuth token registry has an unsupported version')
-        if (value.issuer !== current.issuer || value.resource !== current.resource) return
         if (!Array.isArray(value.accessTokens) || !Array.isArray(value.refreshTokens)) {
           throw new Error('OAuth token registry has an invalid shape')
         }
@@ -694,7 +697,8 @@ export function createOAuthServer(input: {
             const token = entry[1] as Record<string, unknown>
             if (typeof token.clientId !== 'string' || token.clientId.length === 0
               || typeof token.grantId !== 'string' || token.grantId.length === 0
-              || token.resource !== current.resource || typeof token.expiresAt !== 'number' || !Number.isFinite(token.expiresAt)
+              || typeof token.resource !== 'string' || token.resource.length === 0
+              || typeof token.expiresAt !== 'number' || !Number.isFinite(token.expiresAt)
               || (token.legacyClientId !== undefined && typeof token.legacyClientId !== 'boolean')) {
               throw new Error('OAuth token registry has an invalid consumed refresh token record')
             }
@@ -702,7 +706,7 @@ export function createOAuthServer(input: {
               consumedRefreshTokens.set(entry[0], {
                 clientId: token.clientId,
                 grantId: token.grantId,
-                resource: current.resource,
+                resource: token.resource,
                 expiresAt: token.expiresAt,
                 ...(token.legacyClientId === true ? { legacyClientId: true } : {}),
               })
@@ -715,14 +719,15 @@ export function createOAuthServer(input: {
             }
             const grant = entry[1] as Record<string, unknown>
             if (typeof grant.clientId !== 'string' || grant.clientId.length === 0
-              || grant.resource !== current.resource || typeof grant.expiresAt !== 'number' || !Number.isFinite(grant.expiresAt)
+              || typeof grant.resource !== 'string' || grant.resource.length === 0
+              || typeof grant.expiresAt !== 'number' || !Number.isFinite(grant.expiresAt)
               || (grant.legacyClientId !== undefined && typeof grant.legacyClientId !== 'boolean')) {
               throw new Error('OAuth token registry has an invalid revoked grant record')
             }
             if (grant.expiresAt > Date.now()) {
               revokedGrants.set(entry[0], {
                 clientId: grant.clientId,
-                resource: current.resource,
+                resource: grant.resource,
                 expiresAt: grant.expiresAt,
                 ...(grant.legacyClientId === true ? { legacyClientId: true } : {}),
               })
@@ -733,10 +738,11 @@ export function createOAuthServer(input: {
           if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string'
             || !/^[A-Za-z0-9_-]{40,}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) continue
           const token = entry[1] as Record<string, unknown>
-          if (token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()
+          if (typeof token.resource === 'string' && token.resource.length > 0
+            && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()
             && (typeof token.grantId !== 'string' || !revokedGrants.has(token.grantId))) {
             accessTokens.set(entry[0], {
-              resource: current.resource,
+              resource: token.resource,
               expiresAt: token.expiresAt,
               ...(typeof token.clientId === 'string' ? { clientId: token.clientId } : {}),
               ...(typeof token.grantId === 'string' ? { grantId: token.grantId } : {}),
@@ -748,12 +754,13 @@ export function createOAuthServer(input: {
             || !/^[A-Za-z0-9_-]{40,}$/.test(entry[0]) || typeof entry[1] !== 'object' || entry[1] === null) continue
           const token = entry[1] as Record<string, unknown>
           if (typeof token.clientId === 'string' && clients.has(token.clientId)
-            && token.resource === current.resource && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()
+            && typeof token.resource === 'string' && token.resource.length > 0
+            && typeof token.expiresAt === 'number' && token.expiresAt > Date.now()
             && (typeof token.grantId !== 'string' || !revokedGrants.has(token.grantId))) {
             refreshTokens.set(entry[0], {
               clientId: token.clientId,
               ...(typeof token.grantId === 'string' ? { grantId: token.grantId } : {}),
-              resource: current.resource,
+              resource: token.resource,
               expiresAt: token.expiresAt,
             })
           }

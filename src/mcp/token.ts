@@ -66,9 +66,11 @@ export function resolveDshHome(): string {
  * `<DSH_HOME>/dsh-mcp-server-pro/token`, and generated (mode 0600) on first run so that
  * the endpoint is never accidentally unauthenticated.
  *
- * Never throws. This runs inside the plugin's `apply()`, so a throw here would
- * fail DSH's own boot; an unwritable home degrades to a per-process token
- * (`source: 'ephemeral'`) that the caller reports instead.
+ * A first-run write failure may degrade an API token to a per-process token
+ * (`source: 'ephemeral'`). An existing but unreadable/empty credential is a
+ * hard error: silently minting a replacement would strand every client that
+ * still holds the persisted secret. The OAuth administrator password is never
+ * allowed to be ephemeral because it must remain stable across restarts.
  */
 export function resolveToken(configured: string, fileName = 'token'): ResolvedToken {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(fileName)) throw new Error('Invalid credential file name')
@@ -77,23 +79,30 @@ export function resolveToken(configured: string, fileName = 'token'): ResolvedTo
   const fromConfig = configured.trim()
   if (fromConfig !== '') return { token: fromConfig, source: 'config', file }
 
-  // A foreign object at the token path — a symlink above all — is not ours to
-  // trust: reading it would adopt whatever it points at as the endpoint's
-  // secret, and writing it would follow the link and overwrite the target.
-  // Mint an ephemeral token instead and leave the object alone.
+  const isAdministratorPassword = fileName === 'oauth-admin-password'
+
+  // Only an explicit ENOENT means that first-run creation is appropriate.
+  // Permission errors and other I/O failures must never be mistaken for an
+  // absent credential, or a new secret would silently replace the old one.
   try {
-    if (!lstatSync(file).isFile()) {
+    const metadata = lstatSync(file)
+    if (!metadata.isFile() || metadata.isSymbolicLink()) {
+      if (isAdministratorPassword) throw new Error(`OAuth administrator password path is not a regular file: ${file}`)
       return { token: randomBytes(32).toString('base64url'), source: 'ephemeral', file }
     }
-  } catch {
-    // Absent: fall through and read or mint one.
-  }
-
-  try {
     const existing = readFileSync(file, 'utf8').trim()
-    if (existing !== '') return { token: existing, source: 'file', file }
-  } catch {
-    // First run, or an unreadable file: fall through and mint one.
+    if (existing === '') throw new Error(`Persisted credential file is empty: ${file}`)
+    return { token: existing, source: 'file', file }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT') {
+      // Continue to exclusive first-run creation below.
+    } else if (code === 'ENOTDIR' && !isAdministratorPassword) {
+      // An unusable parent path cannot contain a readable persisted token.
+      return { token: randomBytes(32).toString('base64url'), source: 'ephemeral', file }
+    } else {
+      throw error
+    }
   }
 
   const token = randomBytes(32).toString('base64url')
@@ -103,8 +112,22 @@ export function resolveToken(configured: string, fileName = 'token'): ResolvedTo
     // token inherits the DSH_HOME directory's Windows ACL instead. Keep the
     // token under the user's DSH_HOME rather than a shared temporary directory.
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-    writeFileSync(file, `${token}\n`, { mode: 0o600 })
-  } catch {
+    // wx is essential: two DSH processes starting together must not overwrite
+    // whichever process wins the first creation race.
+    writeFileSync(file, `${token}\n`, { flag: 'wx', mode: 0o600 })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      const metadata = lstatSync(file)
+      if (!metadata.isFile() || metadata.isSymbolicLink()) {
+        throw new Error(`Credential path was created as a non-regular file: ${file}`)
+      }
+      const existing = readFileSync(file, 'utf8').trim()
+      if (existing === '') throw new Error(`Persisted credential file is empty: ${file}`)
+      return { token: existing, source: 'file', file }
+    }
+    if (isAdministratorPassword) {
+      throw new Error(`Unable to persist OAuth administrator password at ${file}`, { cause: error })
+    }
     // A read-only or otherwise unwritable DSH home must not stop DSH from
     // booting. The endpoint stays authenticated, but only for this process:
     // a client has to be handed this token explicitly.

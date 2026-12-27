@@ -172,6 +172,51 @@ afterEach(async () => {
 })
 
 describe('optional MCP OAuth 2.1 server', () => {
+  it('restores persisted access and refresh tokens after restart without matching registry issuer metadata', async () => {
+    const first = await startOAuth()
+    let restarted: Awaited<ReturnType<typeof startOAuth>> | undefined
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(first.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+      const verifier = randomBytes(32).toString('base64url')
+      const authorization = await authorize({ issuer: first.issuer, resource: first.resource, clientId, redirectUri, verifier })
+      const issued = await exchange({ issuer: first.issuer, resource: first.resource, clientId, redirectUri, code: authorization.code, verifier })
+      expect(issued.status).toBe(200)
+      const initial = await issued.json() as { access_token: string; refresh_token: string }
+      await first.close()
+
+      const tokenStorePath = join(dirname(first.clientStorePath), 'oauth-tokens.json')
+      const persisted = JSON.parse(readFileSync(tokenStorePath, 'utf8')) as Record<string, unknown>
+      // These metadata fields are informational. A changed issuer/resource
+      // setting must not prevent restoring the individual token records.
+      persisted.issuer = 'https://previous-deployment.example'
+      persisted.resource = 'https://previous-deployment.example/mcp'
+      writeFileSync(tokenStorePath, `${JSON.stringify(persisted, null, 2)}\n`)
+
+      // Keep the live resource stable for this test: token audience validation
+      // remains enforced independently from the store's top-level metadata.
+      restarted = await startOAuth(first.clientStorePath, undefined, first.issuer)
+      await restarted.oauth.prepare()
+      expect(restarted.oauth.validateAccessToken(initial.access_token)).toBe(true)
+
+      const refreshed = await fetch(`${restarted.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientId,
+          refresh_token: initial.refresh_token,
+          resource: first.resource,
+        }),
+      })
+      expect(refreshed.status).toBe(200)
+      expect((await refreshed.json() as { refresh_token: string }).refresh_token).toMatch(/^[A-Za-z0-9_-]{40,}$/)
+    } finally {
+      if (restarted !== undefined) await restarted.close()
+      await first.close().catch(() => undefined)
+    }
+  })
+
   it('keeps an event principal stable across access-token refresh and revokes it when OAuth is disabled', async () => {
     const running = await startOAuth()
     try {

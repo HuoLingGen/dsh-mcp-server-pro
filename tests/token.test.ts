@@ -54,6 +54,26 @@ describe('resolveToken', () => {
     expect(api.file).not.toBe(oauth.file)
   })
 
+  it('fails closed instead of replacing an existing empty OAuth password file', () => {
+    const home = withHome()
+    const directory = join(home, 'dsh-mcp-server-pro')
+    mkdirSync(directory, { recursive: true })
+    const passwordFile = join(directory, 'oauth-admin-password')
+    writeFileSync(passwordFile, '')
+
+    expect(() => resolveToken('', 'oauth-admin-password')).toThrow(/empty/)
+    expect(readFileSync(passwordFile, 'utf8')).toBe('')
+  })
+
+  it('never allows the OAuth administrator password to become ephemeral', () => {
+    const home = withHome()
+    const blocker = join(home, 'not-a-directory')
+    writeFileSync(blocker, 'file')
+    process.env.DSH_HOME = blocker
+
+    expect(() => resolveToken('', 'oauth-admin-password')).toThrow()
+  })
+
   it('reuses the token it generated last time', () => {
     withHome()
     const first = resolveToken('')
