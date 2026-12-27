@@ -6,6 +6,13 @@ plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.70.0
+
+- **MCP Events and session-scoped GPT message delivery.** Adds `events/list`, `events/subscribe` and `events/unsubscribe` for the `dsh.message.created` webhook event. DSH UI messages prefixed with `to-gpt ` are stored in a durable, session-scoped outbox at `dsh://session/{sessionId}/outbox`; webhook payloads identify the message and resource without exposing unrelated conversation history. Subscription lifecycle, expiry, OAuth-owner binding and pending-delivery cleanup are covered by regression tests.
+- **OAuth continuity and revocation hardening.** Persists access-token, refresh-token and revocation state across DSH restarts; adds refresh-token rotation and replay detection, grant-scoped revocation, revocation barriers and isolation between independent grants. Unexpired tokens survive restarts.
+- **MCP and dependency maintenance.** Completes tool behavior hints, updates dependency overrides and patches reported transitive advisories affecting MCP, Zod, Vitest, Hono and Vite. Improves Windows test isolation and event-delivery cleanup coverage.
+- **Documentation.** Aligns the Chinese and English READMEs with the shipped bundle identity, headless execution mode, OAuth token persistence and MCP Events/outbox behavior.
+
 ## 0.63.4
 
 - **Align npm Trusted Publisher metadata.** Match `package.json`'s repository URL exactly to `HuoLingGen/dsh-mcp-server-pro` so npm can validate the GitHub Actions OIDC publisher. Update the documented pnpm `allowBuilds` source key to the same canonical repository URL. No runtime behavior changes.

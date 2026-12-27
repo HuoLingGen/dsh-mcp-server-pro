@@ -14,6 +14,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/huolinggen/dsh-mcp-server-pro?color=3fb950" alt="License: MIT"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" alt="TypeScript"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24-339933?logo=nodedotjs&logoColor=white" alt="Node"></a>
+  <a href="https://m8ven.ai/mcp/huolinggen/dsh-mcp-server-pro?s=docs" rel="noopener"><img src="https://m8ven.ai/badge/mcp/huolinggen/dsh-mcp-server-pro?variant=verified" alt="M8ven Verified" height="20"></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-server-8B5CF6" alt="MCP server"></a>
   <a href="https://github.com/topics/dsh-plugin"><img src="https://img.shields.io/badge/DSH-plugin-4B8BBE" alt="DSH plugin"></a>
 </p>
@@ -22,7 +23,9 @@
 Code, Codex, another DSH, a CI job, or your own script — connect to DSH and invoke its capabilities: create workspaces,
 start sessions, hand the DSH agent a coding task, read and write files, run commands.
 
-**It can fully replace WebCodex's role as the remote connection, orchestration, and execution bridge to a local DSH Agent:** external AI assistants connect directly through the standard MCP protocol and invoke DSH's native capabilities, without relying on WebCodex as that intermediary. The Agent, tools, sessions, and permission model remain native to DSH.
+**It can replace WebCodex's role as the remote connection, orchestration, and execution bridge to a local DSH Agent:** external AI assistants connect directly through the standard MCP protocol and invoke DSH's native capabilities, without relying on WebCodex as that intermediary. The Agent, tools, sessions, and permission model remain native to DSH.
+
+It can be used for agent-to-agent collaboration or as a **headless execution endpoint** directed entirely by an external AI assistant, which is especially useful with ChatGPT on the web.
 
 The endpoint runs *inside* the DSH host process, so a session created over MCP is a real
 DSH session. It appears live in the DSH UI, runs inside the DSH sandbox, and is subject to
@@ -210,7 +213,7 @@ oauth:
 
 `issuer` must be the public base origin (no path); public deployments require HTTPS. HTTP is accepted only for localhost/loopback development, and a loopback issuer requires a loopback listener. With the plugin listener, `http.port` must be fixed; `port: 0` is usable only when the DSH web-server mount is also enabled. The MCP endpoint must be reachable through the configured listener or the DSH web-server mount.
 
-The built-in authorization server implements MCP resource metadata (RFC 9728), authorization-server discovery (RFC 8414), CIMD and DCR client registration, authorization-code flow, PKCE S256 and resource-bound opaque bearer tokens. The browser consent page uses an independent OAuth administrator password, separate from `auth.token`. When left empty, a 43-character random password is generated and persisted at `$DSH_HOME/dsh-mcp-server-pro/oauth-admin-password`; the settings panel provides a **Copy password** button to retrieve it. Manually configured passwords must be at least 12 characters. Client registrations are persisted under `$DSH_HOME/dsh-mcp-server-pro/oauth-clients.json`; authorization codes and access tokens are held in memory. Access tokens expire after one hour, and restarting DSH requires clients to authorize again.
+The built-in authorization server implements MCP resource metadata (RFC 9728), authorization-server discovery (RFC 8414), CIMD and DCR client registration, authorization-code flow, PKCE S256 and resource-bound opaque bearer tokens. The browser consent page uses an independent OAuth administrator password, separate from `auth.token`. When left empty, a 43-character random password is generated and persisted at `$DSH_HOME/dsh-mcp-server-pro/oauth-admin-password`; the settings panel provides a **Copy password** button to retrieve it. Manually configured passwords must be at least 12 characters. Client registrations are persisted under `$DSH_HOME/dsh-mcp-server-pro/oauth-clients.json`. Access-token, refresh-token and revocation state are persisted under `$DSH_HOME/dsh-mcp-server-pro/oauth-tokens.json` and restored after a DSH restart; unexpired tokens remain valid. Access tokens expire after one hour and refresh tokens after 30 days. Authorization codes and pending authorization transactions remain in memory.
 
 The fixed API key uses the existing `auth.token` setting and is sent as `Authorization: Bearer <API key>` while OAuth is disabled. When it is empty, the generated DSH token is persisted and used. **When OAuth is enabled, the MCP endpoint accepts OAuth access tokens only; the fixed API key is rejected.** Turning OAuth off disables discovery and invalidates OAuth access tokens, restoring fixed API-key authentication.
 
@@ -618,6 +621,14 @@ performs (same `promptTimeoutMs` bound, same cancellation behaviour), one per re
 watch that timed out publishes nothing rather than claiming an ending it never saw. Push does not
 replace polling: a client that subscribes to nothing behaves exactly as before.
 
+### MCP Events: DSH-to-GPT message delivery
+
+The endpoint also advertises the MCP Events extension. `events/list` exposes `dsh.message.created`; use `events/subscribe` to register a **webhook** callback (with a callback secret), and `events/unsubscribe` to remove it. Subscription leases are renewable and are capped at 30 days.
+
+When a DSH UI message prefixed with `to-gpt ` is saved, the message is placed in the originating session's durable outbox. The webhook event contains `message_id`, `resource_uri`, and `sequence` — it does not embed the full message text. Read the supplied session-scoped URI, for example `dsh://session/<sessionId>/outbox`, with `resources/read` to retrieve the message. The authenticated resource read returns only that session's outbox, not unrelated conversation history.
+
+Subscriptions are bound to the authenticated caller identity. OAuth grant revocation retires the corresponding subscription and its pending deliveries; an unrelated caller's subscription is not affected.
+
 ## Usage accounting
 
 DSH has no "session ended" event, so there is no hook to subscribe to and no final callback to
@@ -978,7 +989,7 @@ Edit `~/.dsh/profiles/desktop/cordis.patch.yml` (replace the `[]`):
 ```yaml
 - insert:
     - id: dsh-mcp-server-pro
-      name: dsh-mcp-server-pro
+      name: '@huolinggen/dsh-mcp-server-pro'
       config:
         http:
           enabled: true
@@ -1044,7 +1055,7 @@ key named, because a silently ignored typo means your override is not being appl
 
 ```yaml
 - id: dsh-mcp-server-pro
-  name: dsh-mcp-server-pro
+  name: '@huolinggen/dsh-mcp-server-pro'
   config:
     http:
       enabled: true          # plugin-owned listener
