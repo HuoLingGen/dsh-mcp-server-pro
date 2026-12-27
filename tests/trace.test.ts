@@ -117,6 +117,99 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
     expect(harness.registered).toHaveLength(0)
   })
 
+  it('closes the external batch before DSH consumes a queued next-turn inbox message', async () => {
+    const harness = traceHarness()
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    await hook({
+      callId: 'external-before-next-turn',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => {
+      harness.agent.session.append([['agent/inbox/spliced', {
+        target: 'next-turn',
+        start: 0,
+        inserted: [{ id: 'queued-user-message', role: 'user', content: [] }],
+      }]])
+      return { isError: false, content: [{ type: 'text', text: 'ok' }] }
+    })
+
+    expect(harness.events.map(event => event.type)).toEqual([
+      'turn/start',
+      'step/start',
+      'assistant/message',
+      'tool/call',
+      'agent/inbox/spliced',
+      'tool/result',
+      'step/end',
+      'turn/end',
+    ])
+
+    harness.agent.session.append([
+      ['turn/start', { turn: 2 }],
+      ['step/start', { turn: 2, step: 1 }],
+      ['user/message', { id: 'queued-user-message', role: 'user', content: [] }],
+      ['step/end', { turn: 2, step: 1 }],
+      ['turn/end', { turn: 2, reason: { kind: 'completed' } }],
+    ])
+
+    await hook({
+      callId: 'external-after-next-turn',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'next' }] }))
+
+    expect(harness.events.filter(event => event.type === 'turn/start').map(event => event.data.turn)).toEqual([1, 2, 3])
+    expect(harness.events.filter(event => event.type === 'turn/end').map(event => event.data.turn)).toEqual([1, 2])
+    harness.dispose()
+  })
+
+  it('also closes when the next-turn inbox event lands after tool/result', async () => {
+    const harness = traceHarness()
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+    const readSession = harness.ctx.sessionQuery.readSession.bind(harness.ctx.sessionQuery)
+    let reads = 0
+    harness.ctx.sessionQuery.readSession = async sessionId => {
+      const snapshot = await readSession(sessionId)
+      reads += 1
+      if (reads === 2) {
+        harness.agent.session.append([['agent/inbox/spliced', {
+          target: 'next-turn',
+          start: 0,
+          inserted: [{ id: 'late-user-message', role: 'user', content: [] }],
+        }]])
+        return { events: [...harness.events] }
+      }
+      return snapshot
+    }
+
+    await hook({
+      callId: 'external-late-inbox',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'ok' }] }))
+
+    const resultIndex = harness.events.findIndex(event => event.type === 'tool/result')
+    const inboxIndex = harness.events.findIndex(event => event.type === 'agent/inbox/spliced')
+    const endIndex = harness.events.findIndex(event => event.type === 'turn/end')
+    expect(resultIndex).toBeGreaterThanOrEqual(0)
+    expect(inboxIndex).toBeGreaterThan(resultIndex)
+    expect(endIndex).toBeGreaterThan(inboxIndex)
+    harness.dispose()
+  })
+
   it('persists DSH 0.3 structured error identity on the external tool result', async () => {
     const harness = traceHarness()
     const hook = harness.handlers.get('tools/execute') as (

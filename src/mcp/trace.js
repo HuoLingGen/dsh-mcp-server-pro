@@ -118,7 +118,7 @@ function readBatchState(events) {
     }
   }
 
-  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending }
+  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending, lastSeq: events.at(-1)?.seq ?? 0 }
 }
 
 function startBatch(state) {
@@ -127,7 +127,7 @@ function startBatch(state) {
   const events = []
   if (state.turn === null) events.push(['turn/start', { turn }])
   if (state.step === null) events.push(['step/start', { turn, step }])
-  return { turn, step, events }
+  return { turn, step, events, startSeq: state.lastSeq }
 }
 
 function closeBatch(batch) {
@@ -360,6 +360,20 @@ function makeTraceMessageTool(ctx, getConfig) {
   }
 }
 
+async function hasQueuedNextTurn(ctx, session, batch) {
+  const snapshot = await ctx.sessionQuery.readSession(session.id)
+  const events = (snapshot.events ?? []).filter(event =>
+    Number.isSafeInteger(event?.seq) && event.seq > batch.startSeq,
+  )
+  const queued = events.some(event =>
+    event.type === 'agent/inbox/spliced' && event.data?.target === 'next-turn',
+  )
+  const alreadyClosed = events.some(event =>
+    event.type === 'turn/end' && event.data?.turn === batch.turn,
+  )
+  return queued && !alreadyClosed
+}
+
 async function executeExternalToolCall(ctx, session, exec, next, signal) {
   let batch
 
@@ -419,6 +433,13 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
           } : {}),
           ...(result?.meta === undefined ? {} : { meta: result.meta }),
         }, { surfaceOp: 'append' }]])
+        // The inbox event may be appended either just before or just after the
+        // tool result. Read again after persisting the result, while still
+        // inside runMaintenance, so the Agent Loop cannot start its queued turn
+        // until this external batch has been closed.
+        if (await hasQueuedNextTurn(ctx, session, batch)) {
+          session.append(closeBatch(batch))
+        }
       })
     } catch (error) {
       ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] tool ran but its result trace could not be appended: %s', String(error))
@@ -441,6 +462,9 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
           },
           error: { name: error?.name ?? 'Error', code: details.code, reason: details.message },
         }, { surfaceOp: 'append' }]])
+        if (await hasQueuedNextTurn(ctx, session, batch, signal)) {
+          session.append(closeBatch(batch))
+        }
       })
     } catch (traceError) {
       ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] failed tool result could not be traced: %s', String(traceError))
