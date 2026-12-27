@@ -158,7 +158,10 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
       },
       logger: first.ctx.logger,
     }
-    const secondModule = await import('../src/mcp/trace.js?separate-module-instance')
+    const secondModule = await import(/* @vite-ignore */ new URL(
+      '../src/mcp/trace.js?separate-module-instance',
+      import.meta.url,
+    ).href)
     const disposeSecond = secondModule.installTrace(
       secondContext as unknown as Parameters<typeof secondModule.installTrace>[0],
       () => first.config,
