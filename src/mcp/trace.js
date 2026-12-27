@@ -41,6 +41,7 @@ function readBatchState(events) {
   let nextStep = 1
   let pending = new Map()
   let external = false
+  let orphanedStep = null
   let firstEvent = true
 
   for (const event of events) {
@@ -80,12 +81,18 @@ function readBatchState(events) {
         nextStep = 1
         pending = new Map()
         external = false
+        orphanedStep = null
         break
       case 'step/start':
         if (turn === data.turn) {
           step = data.step
           nextStep = data.step + 1
           pending = new Map()
+        } else if (turn === null && Number.isSafeInteger(data.turn) && data.turn <= lastTurn) {
+          // Older trace versions could append step/start after turn/end while
+          // accidentally reusing the closed turn number. Track this as an
+          // orphaned step, never as a reopened turn.
+          orphanedStep = { turn: data.turn, step: data.step, pending: new Map(), external: false }
         }
         break
       case 'assistant/message':
@@ -102,21 +109,42 @@ function readBatchState(events) {
               })
             }
           }
+        } else if (turn === null && orphanedStep?.turn === data.turn && orphanedStep.step === data.step) {
+          const isExternal = data.message?.source?.provider === 'mcp-external'
+          if (isExternal) orphanedStep.external = true
+          for (const block of data.message?.content ?? []) {
+            if (block?.type === 'tool-call' && typeof block.id === 'string') {
+              orphanedStep.pending.set(block.id, {
+                name: block.name,
+                arguments: block.arguments,
+                started: false,
+                external: isExternal,
+              })
+            }
+          }
         }
         break
       case 'tool/call':
         if (turn === data.turn && step === data.step) {
           const item = pending.get(data.callId)
           if (item) item.started = true
+        } else if (turn === null && orphanedStep?.turn === data.turn && orphanedStep.step === data.step) {
+          const item = orphanedStep.pending.get(data.callId)
+          if (item) item.started = true
         }
         break
       case 'tool/result':
         if (turn === data.turn && step === data.step) pending.delete(data.message?.toolCallId)
+        else if (turn === null && orphanedStep?.turn === data.turn && orphanedStep.step === data.step) {
+          orphanedStep.pending.delete(data.message?.toolCallId)
+        }
         break
       case 'step/end':
         if (turn === data.turn && step === data.step) {
           step = null
           pending = new Map()
+        } else if (turn === null && orphanedStep?.turn === data.turn && orphanedStep.step === data.step) {
+          orphanedStep = null
         }
         break
       case 'turn/end':
@@ -127,11 +155,12 @@ function readBatchState(events) {
           pending = new Map()
           external = false
         }
+        if (orphanedStep?.turn === data.turn) orphanedStep = null
         break
     }
   }
 
-  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending, external, lastSeq: events.at(-1)?.seq ?? 0 }
+  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending, external, orphanedStep, lastSeq: events.at(-1)?.seq ?? 0 }
 }
 
 function startBatch(state) {
@@ -195,49 +224,69 @@ async function flushSession(ctx, session) {
   }
 }
 
+async function recoverExternalResidue(ctx, session, state) {
+  const events = []
+  let recoveredCalls = 0
+  let repairedBoundaries = 0
+  const appendInterruptedResult = (turn, step, callId) => {
+    const reason = 'The DSH process stopped before this external MCP tool call produced a result. It was not automatically re-run.'
+    events.push(['tool/result', {
+      turn,
+      step,
+      message: {
+        id: randomUUID(),
+        role: 'tool',
+        source: { kind: 'tool', callId },
+        toolCallId: callId,
+        isError: true,
+        content: textBlock(reason),
+      },
+      error: { name: 'ExternalToolInterruptedError', code: 'MCP_EXTERNAL_INTERRUPTED', reason },
+    }])
+    recoveredCalls += 1
+  }
+
+  if (state.turn !== null && state.external) {
+    for (const [callId, item] of state.pending) {
+      if (item.external) appendInterruptedResult(state.turn, state.step, callId)
+    }
+    const hasOtherPendingCalls = [...state.pending.values()].some(item => !item.external)
+    if (!hasOtherPendingCalls) {
+      events.push(...closeBatch({ turn: state.turn, step: state.step }, { kind: 'interrupted' }))
+      repairedBoundaries += 1
+    }
+  }
+
+  if (state.turn === null && state.orphanedStep?.external) {
+    for (const [callId, item] of state.orphanedStep.pending) {
+      if (item.external) appendInterruptedResult(state.orphanedStep.turn, state.orphanedStep.step, callId)
+    }
+    const hasOtherPendingCalls = [...state.orphanedStep.pending.values()].some(item => !item.external)
+    if (!hasOtherPendingCalls) {
+      // The parent turn already ended. Only close the stray step; do not emit
+      // a second turn/end for the same turn number.
+      events.push(['step/end', { turn: state.orphanedStep.turn, step: state.orphanedStep.step }])
+      repairedBoundaries += 1
+    }
+  }
+
+  if (events.length === 0) return false
+  session.append(events)
+  await flushSession(ctx, session)
+  ctx.logger?.warn?.(
+    '[dsh-mcp-server-pro/trace] recovered external trace residue in Session %s: %d interrupted call(s), %d boundary repair(s)',
+    session.id,
+    recoveredCalls,
+    repairedBoundaries,
+  )
+  return true
+}
+
 async function recoverInterruptedExternalBatch(ctx, agent) {
   await withAgentMaintenance(agent, async signal => {
     const session = agent.session
     const state = await currentBatch(ctx, session, signal)
-    if (state.turn === null || !state.external) return
-
-    const events = []
-    let recoveredCalls = 0
-    for (const [callId, item] of state.pending) {
-      if (!item.external) continue
-      const reason = 'The DSH process stopped before this external MCP tool call produced a result. It was not automatically re-run.'
-      events.push(['tool/result', {
-        turn: state.turn,
-        step: state.step,
-        message: {
-          id: randomUUID(),
-          role: 'tool',
-          source: { kind: 'tool', callId },
-          toolCallId: callId,
-          isError: true,
-          content: textBlock(reason),
-        },
-        error: { name: 'ExternalToolInterruptedError', code: 'MCP_EXTERNAL_INTERRUPTED', reason },
-      }])
-      recoveredCalls += 1
-    }
-
-    const hasOtherPendingCalls = [...state.pending.values()].some(item => !item.external)
-    if (!hasOtherPendingCalls) {
-      events.push(...closeBatch(
-        { turn: state.turn, step: state.step },
-        { kind: 'interrupted' },
-      ))
-    }
-    if (events.length === 0) return
-
-    session.append(events)
-    await flushSession(ctx, session)
-    ctx.logger?.warn?.(
-      '[dsh-mcp-server-pro/trace] recovered interrupted external turn %d: %d orphaned MCP tool call(s)',
-      state.turn,
-      recoveredCalls,
-    )
+    await recoverExternalResidue(ctx, session, state)
   })
 }
 
@@ -433,7 +482,11 @@ function makeTraceMessageTool(ctx, getConfig) {
 
       return await withAgentMaintenance(agent, async signal => {
         const session = agent.session
-        const state = await currentBatch(ctx, session, signal)
+        let state = await currentBatch(ctx, session, signal)
+        if (state.turn === null && state.orphanedStep?.external) {
+          await recoverExternalResidue(ctx, session, state)
+          state = await currentBatch(ctx, session, signal)
+        }
         signal.throwIfAborted()
         const appended = appendExternalMessage(session, state, args.role, args.content)
         await flushSession(ctx, session)
@@ -468,7 +521,11 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
 
   try {
     batch = await withSessionTraceQueue(session, async () => {
-      const state = await currentBatch(ctx, session, signal)
+      let state = await currentBatch(ctx, session, signal)
+      if (state.turn === null && state.orphanedStep?.external) {
+        await recoverExternalResidue(ctx, session, state)
+        state = await currentBatch(ctx, session, signal)
+      }
       const current = startBatch(state)
       const argumentsJson = JSON.stringify(exec.arguments ?? {})
       if (typeof argumentsJson !== 'string') {

@@ -328,6 +328,135 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
     harness.dispose()
   })
 
+  it('repairs a stale external step appended after turn/end before accepting a new MCP call', async () => {
+    const harness = traceHarness([
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'step/start', data: { turn: 1, step: 1 }, seq: 2 },
+      { type: 'step/end', data: { turn: 1, step: 1 }, seq: 3 },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } }, seq: 4 },
+      { type: 'step/start', data: { turn: 1, step: 2 }, seq: 5 },
+      {
+        type: 'assistant/message',
+        data: {
+          turn: 1,
+          step: 2,
+          message: {
+            id: 'stale-step-external-message',
+            role: 'assistant',
+            source: { kind: 'model', provider: 'mcp-external', model: 'MCP-外部调用' },
+            content: [{ type: 'tool-call', id: 'stale-step-call', name: 'read', arguments: '{}' }],
+          },
+          stream: [],
+        },
+        seq: 6,
+      },
+      { type: 'tool/call', data: { turn: 1, step: 2, callId: 'stale-step-call', name: 'read', arguments: '{}' }, seq: 7 },
+      {
+        type: 'tool/result',
+        data: { turn: 1, step: 2, message: { id: 'stale-step-result', role: 'tool', toolCallId: 'stale-step-call', content: [{ type: 'text', text: 'ok' }] } },
+        seq: 8,
+      },
+    ])
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    await hook({
+      callId: 'fresh-call-after-orphaned-step',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'fresh turn' }] }))
+
+    const repairIndex = harness.events.findIndex(event => event.type === 'step/end' && event.data.turn === 1 && event.data.step === 2)
+    const nextTurnIndex = harness.events.findIndex(event => event.type === 'turn/start' && event.data.turn === 2)
+    expect(repairIndex).toBeGreaterThan(0)
+    expect(nextTurnIndex).toBeGreaterThan(repairIndex)
+    expect(harness.events.filter(event => event.type === 'turn/end').map(event => event.data.turn)).toEqual([1])
+    harness.dispose()
+  })
+
+  it('writes an interrupted result before closing a stale orphaned step during resume', async () => {
+    const harness = traceHarness([
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'step/start', data: { turn: 1, step: 1 }, seq: 2 },
+      { type: 'step/end', data: { turn: 1, step: 1 }, seq: 3 },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } }, seq: 4 },
+      { type: 'step/start', data: { turn: 1, step: 2 }, seq: 5 },
+      {
+        type: 'assistant/message',
+        data: {
+          turn: 1,
+          step: 2,
+          message: {
+            id: 'orphaned-pending-message',
+            role: 'assistant',
+            source: { kind: 'model', provider: 'mcp-external', model: 'MCP-外部调用' },
+            content: [{ type: 'tool-call', id: 'orphaned-pending-call', name: 'pwsh', arguments: '{}' }],
+          },
+          stream: [],
+        },
+        seq: 6,
+      },
+      { type: 'tool/call', data: { turn: 1, step: 2, callId: 'orphaned-pending-call', name: 'pwsh', arguments: '{}' }, seq: 7 },
+    ])
+    const onCreated = harness.handlers.get('agent/created') as (payload: unknown) => Promise<void>
+
+    await onCreated({ agent: harness.agent, source: 'resume' })
+
+    const repaired = harness.events.find(event => event.type === 'tool/result'
+      && (event.data.message as { toolCallId?: string }).toolCallId === 'orphaned-pending-call')
+    const stepEnd = harness.events.find(event => event.type === 'step/end' && event.data.turn === 1 && event.data.step === 2)
+    expect(repaired?.data.error).toMatchObject({ code: 'MCP_EXTERNAL_INTERRUPTED' })
+    expect(stepEnd).toBeDefined()
+    expect(harness.events.filter(event => event.type === 'turn/end')).toHaveLength(1)
+    harness.dispose()
+  })
+
+  it('repairs an orphaned step before session_add_text_message opens a new user turn', async () => {
+    const harness = traceHarness([
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'step/start', data: { turn: 1, step: 1 }, seq: 2 },
+      { type: 'step/end', data: { turn: 1, step: 1 }, seq: 3 },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } }, seq: 4 },
+      { type: 'step/start', data: { turn: 1, step: 2 }, seq: 5 },
+      {
+        type: 'assistant/message',
+        data: {
+          turn: 1,
+          step: 2,
+          message: {
+            id: 'orphaned-step-message',
+            role: 'assistant',
+            source: { kind: 'model', provider: 'mcp-external', model: 'MCP-外部调用' },
+            content: [{ type: 'tool-call', id: 'orphaned-step-call', name: 'read', arguments: '{}' }],
+          },
+          stream: [],
+        },
+        seq: 6,
+      },
+      { type: 'tool/call', data: { turn: 1, step: 2, callId: 'orphaned-step-call', name: 'read', arguments: '{}' }, seq: 7 },
+      { type: 'tool/result', data: { turn: 1, step: 2, message: { toolCallId: 'orphaned-step-call' } }, seq: 8 },
+    ])
+    const traceTool = harness.registered[0] as {
+      execute(args: { role: 'user'; content: string }, exec: { agent: typeof harness.agent; signal: AbortSignal }): Promise<unknown>
+    }
+
+    const result = await traceTool.execute(
+      { role: 'user', content: 'Next request after reopening' },
+      { agent: harness.agent, signal: new AbortController().signal },
+    )
+
+    expect(result).toMatchObject({ ok: true, role: 'user', turn: 2 })
+    const repairIndex = harness.events.findIndex(event => event.type === 'step/end' && event.data.turn === 1 && event.data.step === 2)
+    const nextTurnIndex = harness.events.findIndex(event => event.type === 'turn/start' && event.data.turn === 2)
+    expect(repairIndex).toBeGreaterThan(0)
+    expect(nextTurnIndex).toBeGreaterThan(repairIndex)
+    harness.dispose()
+  })
+
   it('closes the external batch before DSH consumes a queued next-turn inbox message', async () => {
     const harness = traceHarness()
     const hook = harness.handlers.get('tools/execute') as (
