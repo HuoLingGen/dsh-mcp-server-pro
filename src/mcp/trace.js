@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { serviceOf } from '../dsh/types.js'
 
 const TRACE_MESSAGE_TOOL = 'session_add_text_message'
 const isTraceMessageTool = (name) => name === TRACE_MESSAGE_TOOL || name === `local@${TRACE_MESSAGE_TOOL}`
@@ -11,9 +12,11 @@ const traceCoordination = globalThis[TRACE_COORDINATION_KEY] ??= {
   busyAgents: new WeakSet(),
   maintenanceQueues: new WeakMap(),
   traceQueues: new Map(),
+  flushWarnings: new WeakSet(),
 }
 traceCoordination.traceQueues ??= new Map()
-const { busyAgents, maintenanceQueues, traceQueues } = traceCoordination
+traceCoordination.flushWarnings ??= new WeakSet()
+const { busyAgents, maintenanceQueues, traceQueues, flushWarnings } = traceCoordination
 
 function withSessionTraceQueue(session, job) {
   const key = session.id
@@ -37,6 +40,7 @@ function readBatchState(events) {
   let lastTurn = 0
   let nextStep = 1
   let pending = new Map()
+  let external = false
   let firstEvent = true
 
   for (const event of events) {
@@ -47,7 +51,7 @@ function readBatchState(events) {
     // raw log. If that window starts mid-turn, recover the active turn/step
     // from the first event carrying those coordinates instead of opening a
     // duplicate turn when the next external tool is traced.
-    if (turn === null && event?.type !== 'turn/start' && event?.type !== 'turn/end'
+    if (isFirstEvent && turn === null && event?.type !== 'turn/start' && event?.type !== 'turn/end'
       && Number.isSafeInteger(data.turn)) {
       turn = data.turn
       lastTurn = Math.max(lastTurn, data.turn)
@@ -75,6 +79,7 @@ function readBatchState(events) {
         lastTurn = data.turn
         nextStep = 1
         pending = new Map()
+        external = false
         break
       case 'step/start':
         if (turn === data.turn) {
@@ -85,9 +90,16 @@ function readBatchState(events) {
         break
       case 'assistant/message':
         if (turn === data.turn && step === data.step) {
+          const isExternal = data.message?.source?.provider === 'mcp-external'
+          if (isExternal) external = true
           for (const block of data.message?.content ?? []) {
             if (block?.type === 'tool-call' && typeof block.id === 'string') {
-              pending.set(block.id, { name: block.name, arguments: block.arguments, started: false })
+              pending.set(block.id, {
+                name: block.name,
+                arguments: block.arguments,
+                started: false,
+                external: isExternal,
+              })
             }
           }
         }
@@ -113,12 +125,13 @@ function readBatchState(events) {
           turn = null
           step = null
           pending = new Map()
+          external = false
         }
         break
     }
   }
 
-  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending, lastSeq: events.at(-1)?.seq ?? 0 }
+  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending, external, lastSeq: events.at(-1)?.seq ?? 0 }
 }
 
 function startBatch(state) {
@@ -130,10 +143,10 @@ function startBatch(state) {
   return { turn, step, events, startSeq: state.lastSeq }
 }
 
-function closeBatch(batch) {
+function closeBatch(batch, reason = { kind: 'completed' }) {
   return [
-    ['step/end', { turn: batch.turn, step: batch.step }],
-    ['turn/end', { turn: batch.turn, reason: { kind: 'completed' } }],
+    ...(batch.step === null ? [] : [['step/end', { turn: batch.turn, step: batch.step }]]),
+    ['turn/end', { turn: batch.turn, reason }],
   ]
 }
 
@@ -143,7 +156,6 @@ function externalToolCallMessage(exec, argumentsJson) {
     role: 'assistant',
     source: { kind: 'model', provider: 'mcp-external', model: 'MCP-外部调用' },
     content: [
-      { type: 'text', text: 'MCP-外部调用' },
       {
         type: 'tool-call',
         id: exec.callId,
@@ -152,6 +164,81 @@ function externalToolCallMessage(exec, argumentsJson) {
       },
     ],
   }
+}
+
+async function flushSession(ctx, session) {
+  const sessions = serviceOf(ctx, 'sessions')
+  if (typeof sessions?.flush !== 'function') {
+    if (!flushWarnings.has(session)) {
+      flushWarnings.add(session)
+      ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] sessions.flush unavailable; external trace durability is best-effort')
+    }
+    return false
+  }
+  try {
+    const flushed = await sessions.flush(session)
+    if (!flushed) {
+      if (!flushWarnings.has(session)) {
+        flushWarnings.add(session)
+        ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] no session durability listener participated in flush')
+      }
+    } else {
+      flushWarnings.delete(session)
+    }
+    return flushed === true
+  } catch (error) {
+    if (!flushWarnings.has(session)) {
+      flushWarnings.add(session)
+      ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] session durability flush failed: %s', String(error))
+    }
+    return false
+  }
+}
+
+async function recoverInterruptedExternalBatch(ctx, agent) {
+  await withAgentMaintenance(agent, async signal => {
+    const session = agent.session
+    const state = await currentBatch(ctx, session, signal)
+    if (state.turn === null || !state.external) return
+
+    const events = []
+    let recoveredCalls = 0
+    for (const [callId, item] of state.pending) {
+      if (!item.external) continue
+      const reason = 'The DSH process stopped before this external MCP tool call produced a result. It was not automatically re-run.'
+      events.push(['tool/result', {
+        turn: state.turn,
+        step: state.step,
+        message: {
+          id: randomUUID(),
+          role: 'tool',
+          source: { kind: 'tool', callId },
+          toolCallId: callId,
+          isError: true,
+          content: textBlock(reason),
+        },
+        error: { name: 'ExternalToolInterruptedError', code: 'MCP_EXTERNAL_INTERRUPTED', reason },
+      }])
+      recoveredCalls += 1
+    }
+
+    const hasOtherPendingCalls = [...state.pending.values()].some(item => !item.external)
+    if (!hasOtherPendingCalls) {
+      events.push(...closeBatch(
+        { turn: state.turn, step: state.step },
+        { kind: 'interrupted' },
+      ))
+    }
+    if (events.length === 0) return
+
+    session.append(events)
+    await flushSession(ctx, session)
+    ctx.logger?.warn?.(
+      '[dsh-mcp-server-pro/trace] recovered interrupted external turn %d: %d orphaned MCP tool call(s)',
+      state.turn,
+      recoveredCalls,
+    )
+  })
 }
 
 function toolResultMessage(exec, result) {
@@ -330,6 +417,7 @@ function makeTraceMessageTool(ctx, getConfig) {
       if (agent.status === 'running') {
         const state = await currentBatch(ctx, agent.session, exec.signal)
         const committed = appendAgentMessage(agent.session, state, args.role, args.content)
+        await flushSession(ctx, agent.session)
         return {
           ok: true,
           role: args.role,
@@ -348,6 +436,7 @@ function makeTraceMessageTool(ctx, getConfig) {
         const state = await currentBatch(ctx, session, signal)
         signal.throwIfAborted()
         const appended = appendExternalMessage(session, state, args.role, args.content)
+        await flushSession(ctx, session)
         return {
           ok: true,
           role: args.role,
@@ -392,13 +481,7 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
           turn: current.turn,
           step: current.step,
           message: assistantMessage,
-          stream: [{
-            type: 'text-chunks',
-            time0: Date.now(),
-            index: 0,
-            dt: [],
-            texts: ['MCP-外部调用'],
-          }],
+          stream: [],
         }, { surfaceOp: 'append' }],
         ['tool/call', {
           turn: current.turn,
@@ -408,6 +491,7 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
           arguments: argumentsJson,
         }],
       ])
+      await flushSession(ctx, session)
       return current
     })
   } catch (error) {
@@ -433,12 +517,14 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
           } : {}),
           ...(result?.meta === undefined ? {} : { meta: result.meta }),
         }, { surfaceOp: 'append' }]])
+        await flushSession(ctx, session)
         // The inbox event may be appended either just before or just after the
         // tool result. Read again after persisting the result, while still
         // inside runMaintenance, so the Agent Loop cannot start its queued turn
         // until this external batch has been closed.
         if (await hasQueuedNextTurn(ctx, session, batch)) {
           session.append(closeBatch(batch))
+          await flushSession(ctx, session)
         }
       })
     } catch (error) {
@@ -462,8 +548,10 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
           },
           error: { name: error?.name ?? 'Error', code: details.code, reason: details.message },
         }, { surfaceOp: 'append' }]])
+        await flushSession(ctx, session)
         if (await hasQueuedNextTurn(ctx, session, batch, signal)) {
           session.append(closeBatch(batch))
+          await flushSession(ctx, session)
         }
       })
     } catch (traceError) {
@@ -489,6 +577,16 @@ export function installTrace(ctx, getConfig) {
 
   let disposeTool
   let disposeHook
+  const disposeResumeRecovery = ctx.on('agent/created', async ({ agent, source }) => {
+    if (!['resume', 'startup'].includes(source) || !agent?.session || typeof agent.runMaintenance !== 'function') return
+    try {
+      await recoverInterruptedExternalBatch(ctx, agent)
+    } catch (error) {
+      // Recovery must never turn a readable persisted Session into a failed
+      // Agent creation. Keep the log intact and report the repair failure.
+      ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] interrupted external batch recovery failed: %s', String(error))
+    }
+  }, { global: true })
   const reconcile = () => {
     if (getConfig().tools.trace) {
       if (disposeTool !== undefined) return
@@ -533,5 +631,6 @@ export function installTrace(ctx, getConfig) {
     disposeConfigWatch()
     disposeHook?.()
     disposeTool?.()
+    disposeResumeRecovery()
   }
 }

@@ -792,6 +792,8 @@ export interface DshSessionHandle {
 /** `ctx.sessions` — the live-session store the forge services are scoped by. */
 export interface DshSessionsService {
   get(id: string): DshSessionHandle | undefined
+  /** Flush one live Session through the store's durability checkpoint. */
+  flush?(session: unknown): Promise<boolean>
 }
 
 /** One change request bound to a session — `SessionChangeRequest` in the 0.2.2 catalog. */
