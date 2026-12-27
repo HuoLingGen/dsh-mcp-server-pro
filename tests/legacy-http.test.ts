@@ -314,6 +314,11 @@ describe('stateful 2025-era sessions', () => {
 
   it('pushes notifications/resources/updated onto an open GET stream', async () => {
     const sessionId = await openSession(url, 8)
+    const subscribed = await legacyPost(url, {
+      jsonrpc: '2.0', id: 80, method: 'resources/subscribe', params: { uri: turnResourceUri('session-1') },
+    }, { 'mcp-session-id': sessionId })
+    expect(subscribed.status).toBe(200)
+    expect((await readJsonRpc(subscribed, 80)).result).toEqual({})
     const stream = await openStream(url, sessionId)
     expect(stream.response.status).toBe(200)
     expect(stream.response.headers.get('content-type')).toContain('text/event-stream')
