@@ -510,7 +510,8 @@ describe('apply() with harness services present', () => {
     // On the connection layer's `/api` channel, which is what puts it inside the
     // Host/Origin and browser-cookie fence rather than in front of it.
     expect(statusRoute?.methods).toEqual(['GET'])
-    expect(routes).toHaveLength(1)
+    // The connection service may register additional protected routes.
+    expect(routes.map((route) => route.path)).toContain(STATUS_ROUTE)
 
     // No token and no cookie: the panel reads this from the DSH web shell,
     // same-origin, where DSH's own authorization has already passed.

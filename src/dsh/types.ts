@@ -26,14 +26,20 @@
 export interface DshWorkspace {
   /** Stable uuid; never the path. */
   readonly id: string
-  /** Canonical absolute directory path. */
-  readonly path: string
+  /**
+   * Canonical absolute directory path on older hosts. Newer DSH versions keep
+   * the directory in the Workspace's default Environment instead.
+   */
+  readonly path?: string
+  /** Newer DSH versions (0.4.0-rc.1+) identify the default Environment. */
+  readonly defaultEnvironmentId?: string
   readonly title: string
   readonly createdAt: string
   readonly updatedAt: string
   readonly sessionIds: readonly string[]
   setTitle(title: string): Promise<void>
-  status(): Promise<'ok' | 'missing-dir'>
+  /** Present on older hosts; newer Workspace entities have no status() method. */
+  status?(): Promise<'ok' | 'missing-dir'>
   /** Move one accounted session into this workspace's manual order. */
   insertSessionBefore?(sessionId: string, beforeSessionId?: string): Promise<void>
   /** Attach an existing session to this workspace registration. */
@@ -42,8 +48,15 @@ export interface DshWorkspace {
   detachSession?(sessionId: string): Promise<void>
 }
 
+/** Directory lookup exposed by newer `workspaceRegistry.environments`. */
+export interface DshWorkspaceEnvironmentStore {
+  mainDirectory(environmentId: string): string
+}
+
 /** `ctx.workspaceRegistry` */
 export interface DshWorkspaceRegistry {
+  /** Present on newer DSH versions; older hosts expose `workspace.path` directly. */
+  readonly environments?: DshWorkspaceEnvironmentStore
   /**
    * Register an existing directory as a workspace.
    * The directory must already exist: the path is canonicalized through

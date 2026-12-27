@@ -6,6 +6,12 @@ plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.70.1
+
+- **DSH Workspace API compatibility.** Supports the DSH 0.4.x Workspace shape, resolving the directory through the default Environment and determining directory status without the removed Workspace.status() method. Keeps compatibility with older hosts and adds regression coverage for create, idempotent registration, list and missing directories.
+- **Trace lifecycle recovery.** Hardens external tool-call and turn bookkeeping so interrupted batches and queued turns do not leave orphaned trace steps.
+- **Compatibility metadata.** Expands the supported DSH peer range through the 0.4.x line.
+
 ## 0.70.0
 
 - **MCP Events and session-scoped GPT message delivery.** Adds `events/list`, `events/subscribe` and `events/unsubscribe` for the `dsh.message.created` webhook event. DSH UI messages prefixed with `to-gpt ` are stored in a durable, session-scoped outbox at `dsh://session/{sessionId}/outbox`; webhook payloads identify the message and resource without exposing unrelated conversation history. Subscription lifecycle, expiry, OAuth-owner binding and pending-delivery cleanup are covered by regression tests.

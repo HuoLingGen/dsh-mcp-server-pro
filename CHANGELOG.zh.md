@@ -6,6 +6,12 @@ DSH MCP Server Pro 每个版本的中文摘要，最新在前。
 - 两份文件的**版本标题必须完全一致**（集合与顺序），由 `tools/check-docs.mjs` 强制检查——发布时漏写中文条目会让检查失败，中文读者不会悄悄落后一个版本。
 - 版本号遵循 SemVer；项目仍是 pre-1.0，所以 minor 是功能，patch 是修复或文档。
 
+## 0.70.1
+
+- **兼容新版 DSH Workspace API**：适配 DSH 0.4.x 的 Workspace 结构，通过默认 Environment 获取目录，并在新版没有 Workspace.status() 方法时检查目录状态；同时保留旧版 API 兼容，并补充创建、幂等注册、列表及目录缺失的回归测试。
+- **修复 Trace 生命周期恢复问题**：加强外部工具调用与轮次记录，避免中断的批量调用及排队中的后续轮次留下孤立步骤。
+- **更新兼容范围**：将 DSH peer dependency 支持范围扩展至 0.4.x。
+
 ## 0.70.0
 
 - **新增 MCP Events 与会话级 GPT 消息投递**：支持 `dsh.message.created` Webhook 事件及订阅管理；DSH 界面中以 `to-gpt ` 开头的消息写入会话级持久化 outbox，客户端根据事件提供的资源 URI 读取，不暴露其他会话历史。

@@ -1874,6 +1874,99 @@ describe('DshDriver.createWorkspace error messages', () => {
   })
 })
 
+describe('DshDriver workspace API compatibility', () => {
+  it('reads path and status from the default Environment on current DSH', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-workspace-env-'))
+    scratch.push(directory)
+    const ctx = new Context()
+    contexts.push(ctx)
+    const workspace = {
+      id: 'ws-current',
+      defaultEnvironmentId: 'env-current',
+      title: 'Current API workspace',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+      sessionIds: ['session-1'],
+      setTitle: async () => {},
+      attachSession: async () => {},
+      insertSessionBefore: async () => {},
+      detachSession: async () => {},
+      // Deliberately no `path` or `status()` — this is the live 0.4.0-rc.1 shape.
+    }
+    let registered = false
+    let createCalls = 0
+    ctx.provide('workspaceRegistry', {
+      environments: { mainDirectory: (id: string) => {
+        expect(id).toBe('env-current')
+        return directory
+      } },
+      create: async () => {
+        createCalls += 1
+        registered = true
+        return workspace
+      },
+      get: () => workspace,
+      list: () => [workspace],
+      delete: async () => true,
+      resolveByPath: async () => registered ? workspace : undefined,
+    } as never)
+    const driver = new DshDriver(ctx, () => testConfig())
+
+    await expect(driver.createWorkspace({ path: directory, createDirectory: false }))
+      .resolves.toMatchObject({
+        created: true,
+        workspace: {
+          id: 'ws-current',
+          path: directory,
+          title: 'Current API workspace',
+          sessionCount: 1,
+          sessionIds: ['session-1'],
+          status: 'ok',
+        },
+      })
+    await expect(driver.createWorkspace({ path: directory, createDirectory: false }))
+      .resolves.toMatchObject({ created: false, workspace: { id: 'ws-current', path: directory } })
+    expect(createCalls).toBe(1)
+    await expect(driver.listWorkspaces()).resolves.toMatchObject([
+      { id: 'ws-current', path: directory, status: 'ok' },
+    ])
+
+    rmSync(directory, { recursive: true, force: true })
+    await expect(driver.listWorkspaces()).resolves.toMatchObject([
+      { id: 'ws-current', path: directory, status: 'missing-dir' },
+    ])
+  })
+
+  it('retains compatibility with older path/status Workspace objects', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-mcp-server-pro-workspace-legacy-'))
+    scratch.push(directory)
+    const ctx = new Context()
+    contexts.push(ctx)
+    const workspace = {
+      id: 'ws-legacy',
+      path: directory,
+      title: 'Legacy API workspace',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+      sessionIds: [],
+      setTitle: async () => {},
+      status: async () => 'ok' as const,
+    }
+    ctx.provide('workspaceRegistry', {
+      create: async () => workspace,
+      get: () => workspace,
+      list: () => [workspace],
+      delete: async () => true,
+      resolveByPath: async () => undefined,
+    } as never)
+    const driver = new DshDriver(ctx, () => testConfig())
+
+    await expect(driver.listWorkspaces()).resolves.toMatchObject([
+      { id: 'ws-legacy', path: directory, status: 'ok' },
+    ])
+  })
+})
+
 describe('DshDriver.deleteWorkspace', () => {
   /** A driver over a registry whose delete reports `found`. */
   function withRegistry(options: { found: boolean; hasDelete?: boolean }): DshDriver {

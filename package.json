@@ -1,6 +1,6 @@
 {
   "name": "@huolinggen/dsh-mcp-server-pro",
-  "version": "0.70.0",
+  "version": "0.70.1",
   "description": "Expose DSH Agent sessions, tools, Skills, and local execution to external AI clients over MCP.",
   "type": "module",
   "license": "MIT",
@@ -84,7 +84,7 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.1.5-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh": ">=0.1.5-rc.1 <0.5.0-0",
     "@deepseek-ai/schemastery": "^3.18.1"
   },
   "peerDependenciesMeta": {

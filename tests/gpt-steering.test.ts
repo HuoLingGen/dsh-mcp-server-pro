@@ -54,7 +54,7 @@ describe('DSH to-gpt steering', () => {
         message: makeMessage('ui-global', 'to-gpt cross-session delivery'),
       })
       await vi.waitFor(() => expect(publishMessage).toHaveBeenCalledWith(
-        'cross-session delivery', 'dsh-ui', 'session-global:ui-global',
+        'cross-session delivery', 'dsh-ui', 'session-global:ui-global', 'session-global',
       ))
     } finally {
       await fiber.dispose()
@@ -75,7 +75,7 @@ describe('DSH to-gpt steering', () => {
       expect(remove).toHaveBeenCalledOnce()
       expect(remove).toHaveBeenCalledWith('ui-1')
       expect(state.publishMessage).toHaveBeenCalledWith(
-        'Please review the running task.', 'dsh-ui', 'session-1:ui-1',
+        'Please review the running task.', 'dsh-ui', 'session-1:ui-1', 'session-1',
       )
 
       inserted({
@@ -161,7 +161,7 @@ describe('DSH to-gpt steering', () => {
       expect(messagesSeenByNext).toEqual([ordinary, mcp])
       expect(state.publishMessage).toHaveBeenCalledOnce()
       expect(state.publishMessage).toHaveBeenCalledWith(
-        'pause the task and inspect the result', 'dsh-ui', 'session-1:ui-1',
+        'pause the task and inspect the result', 'dsh-ui', 'session-1:ui-1', 'session-1',
       )
       expect(state.options.get('agent/inbox/inserted')).toEqual({ global: true })
       expect(state.options.get('agent/pre-step')).toEqual({ prepend: true, global: true })
@@ -180,7 +180,7 @@ describe('DSH to-gpt steering', () => {
         messages: [routed],
       }, async () => ({ kind: 'enter', messages: [routed] })) as { kind: string }
       expect(decision).toEqual({ kind: 'reject' })
-      expect(state.publishMessage).toHaveBeenCalledWith('send this to ChatGPT', 'dsh-ui', 'session-1:ui-1')
+      expect(state.publishMessage).toHaveBeenCalledWith('send this to ChatGPT', 'dsh-ui', 'session-1:ui-1', 'session-1')
     } finally {
       state.dispose()
     }
@@ -202,7 +202,7 @@ describe('DSH to-gpt steering', () => {
       expect(state.publishMessage).toHaveBeenCalledWith(
         'inspect this image\n\n[DSH note: this input also contained non-text attachments; this version forwards text only.]',
         'dsh-ui',
-        'session-1:ui-image',
+        'session-1:ui-image', 'session-1',
       )
     } finally {
       state.dispose()

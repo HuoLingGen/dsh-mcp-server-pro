@@ -3161,15 +3161,43 @@ export class DshDriver {
   private async toWorkspaceInfo(
     workspace: ReturnType<DshWorkspaceRegistry['list']>[number],
   ): Promise<WorkspaceInfo> {
+    // DSH 0.4.0-rc.1 moved the directory off Workspace and into its default
+    // Environment. Older hosts exposed `workspace.path` and `workspace.status()`.
+    // Resolve both shapes here so create/list remain compatible across the API
+    // transition instead of failing after the registry has already committed.
+    const environments = this.workspaceRegistry()?.environments
+    const path = workspace.defaultEnvironmentId !== undefined && environments !== undefined
+      ? environments.mainDirectory(workspace.defaultEnvironmentId)
+      : workspace.path
+    if (path === undefined) {
+      throw new Error(
+        `cannot read workspace "${workspace.id}": this DSH version exposes neither `
+          + 'workspace.path nor workspaceRegistry.environments.mainDirectory().',
+      )
+    }
+
+    let status: WorkspaceInfo['status']
+    if (typeof workspace.status === 'function') {
+      status = await workspace.status()
+    } else {
+      try {
+        status = (await stat(path)).isDirectory() ? 'ok' : 'missing-dir'
+      } catch (error) {
+        const code = (error as { code?: unknown }).code
+        if (code === 'ENOENT' || code === 'ENOTDIR') status = 'missing-dir'
+        else throw error
+      }
+    }
+
     return {
       id: workspace.id,
-      path: workspace.path,
+      path,
       title: workspace.title,
       createdAt: workspace.createdAt,
       updatedAt: workspace.updatedAt,
       sessionCount: workspace.sessionIds.length,
       sessionIds: [...workspace.sessionIds],
-      status: await workspace.status(),
+      status,
     }
   }
 
