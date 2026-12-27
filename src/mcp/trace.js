@@ -2,8 +2,16 @@ import { randomUUID } from 'node:crypto'
 
 const TRACE_MESSAGE_TOOL = 'session_add_text_message'
 const isTraceMessageTool = (name) => name === TRACE_MESSAGE_TOOL || name === `local@${TRACE_MESSAGE_TOOL}`
-const busyAgents = new WeakSet()
-const maintenanceQueues = new WeakMap()
+// NPM and local-directory installs can resolve this module under different
+// URLs in the same DSH process. Module-local queues then fail to serialize
+// writes to the same Session and can race while both choose the next turn.
+// Symbol.for keeps the coordination state shared across those module copies.
+const TRACE_COORDINATION_KEY = Symbol.for('dsh-mcp-server-pro.trace-coordination.v1')
+const traceCoordination = globalThis[TRACE_COORDINATION_KEY] ??= {
+  busyAgents: new WeakSet(),
+  maintenanceQueues: new WeakMap(),
+}
+const { busyAgents, maintenanceQueues } = traceCoordination
 
 function textBlock(text) {
   return [{ type: 'text', text }]
@@ -20,9 +28,15 @@ function readBatchState(events) {
     const data = event?.data ?? {}
     switch (event?.type) {
       case 'turn/start':
+        if (turn !== null) {
+          throw new Error(`Cannot append a new trace turn while turn ${turn} is still open.`)
+        }
+        if (!Number.isSafeInteger(data.turn) || data.turn !== lastTurn + 1) {
+          throw new Error(`Cannot append trace turn ${String(data.turn)}; expected ${lastTurn + 1}.`)
+        }
         turn = data.turn
         step = null
-        lastTurn = Math.max(lastTurn, data.turn)
+        lastTurn = data.turn
         nextStep = 1
         pending = new Map()
         break

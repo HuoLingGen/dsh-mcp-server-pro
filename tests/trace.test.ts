@@ -49,7 +49,9 @@ function traceHarness() {
     sessionQuery: {
       async readSession(sessionId: string) {
         expect(sessionId).toBe(session.id)
-        return { events }
+        // Match the immutable snapshot returned by DSH. Two independent
+        // module copies must not observe each other's later appends in-place.
+        return { events: [...events] }
       },
     },
     on(name: string, handler: (...args: unknown[]) => unknown) {
@@ -141,6 +143,82 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
       isError: true,
       content: [{ type: 'text', text: 'denied' }],
     })
+    harness.dispose()
+  })
+
+  it('serializes trace writes across separately resolved NPM and local module copies', async () => {
+    const first = traceHarness()
+    const secondHandlers = new Map<string, (...args: unknown[]) => unknown>()
+    const secondContext = {
+      tools: first.ctx.tools,
+      sessionQuery: first.ctx.sessionQuery,
+      on(name: string, handler: (...args: unknown[]) => unknown) {
+        secondHandlers.set(name, handler)
+        return () => secondHandlers.delete(name)
+      },
+      logger: first.ctx.logger,
+    }
+    const secondModule = await import('../src/mcp/trace.js?separate-module-instance')
+    const disposeSecond = secondModule.installTrace(
+      secondContext as unknown as Parameters<typeof secondModule.installTrace>[0],
+      () => first.config,
+    )
+    const firstHook = first.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+    const secondHook = secondHandlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+    const makeExec = (callId: string) => ({
+      callId,
+      name: 'read',
+      arguments: { file_path: `${callId}.txt` },
+      agent: first.agent,
+      signal: new AbortController().signal,
+    })
+    const result = {
+      isError: false,
+      value: { text: 'ok' },
+      content: [{ type: 'text', text: 'ok' }],
+    }
+
+    try {
+      await Promise.all([
+        firstHook(makeExec('npm-copy-call'), async () => result),
+        secondHook(makeExec('local-copy-call'), async () => result),
+      ])
+
+      expect(first.events.filter(event => event.type === 'turn/start')).toHaveLength(1)
+      expect(first.events.filter(event => event.type === 'tool/call')).toHaveLength(2)
+    } finally {
+      disposeSecond()
+      first.dispose()
+    }
+  })
+
+  it('refuses to append a second turn/start into an already-open turn', async () => {
+    const harness = traceHarness()
+    harness.events.push(
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'turn/start', data: { turn: 1 }, seq: 2 },
+    )
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    await hook({
+      callId: 'after-corruption',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'ok' }] }))
+
+    expect(harness.events).toHaveLength(2)
+    expect(harness.ctx.logger.warn).toHaveBeenCalled()
     harness.dispose()
   })
 })
