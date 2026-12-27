@@ -9,8 +9,8 @@ interface StoredEvent {
   readonly seq: number
 }
 
-function traceHarness() {
-  const events: StoredEvent[] = []
+function traceHarness(seedEvents: StoredEvent[] = []) {
+  const events: StoredEvent[] = [...seedEvents]
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
   const registered: unknown[] = []
   const session = {
@@ -115,6 +115,100 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
 
     harness.dispose()
     expect(harness.registered).toHaveLength(0)
+  })
+
+  it('keeps ordinary consecutive external MCP calls in one turn without an explicit turn split', async () => {
+    const harness = traceHarness()
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    for (const [index, name] of ['read', 'grep', 'read'].entries()) {
+      await hook({
+        callId: `gpt-continuous-${index + 1}`,
+        name,
+        arguments: { probe: index + 1 },
+        agent: harness.agent,
+        signal: new AbortController().signal,
+      }, async () => ({ isError: false, content: [{ type: 'text', text: `result-${index + 1}` }] }))
+    }
+
+    const starts = harness.events.filter(event => event.type === 'turn/start')
+    const stepStarts = harness.events.filter(event => event.type === 'step/start')
+    const assistantMessages = harness.events.filter(event => event.type === 'assistant/message')
+    const calls = harness.events.filter(event => event.type === 'tool/call')
+    const results = harness.events.filter(event => event.type === 'tool/result')
+
+    expect(starts).toHaveLength(1)
+    expect(stepStarts).toHaveLength(1)
+    expect(assistantMessages).toHaveLength(3)
+    expect(calls).toHaveLength(3)
+    expect(results).toHaveLength(3)
+    expect(assistantMessages.map(event => event.data.turn)).toEqual([1, 1, 1])
+    expect(assistantMessages.map(event => event.data.step)).toEqual([1, 1, 1])
+    for (const event of assistantMessages) {
+      const message = event.data.message as { source: unknown; content: Array<{ type: string; text?: string }> }
+      expect(message.source).toMatchObject({ provider: 'mcp-external', model: 'MCP-外部调用' })
+      expect(message.content[0]).toEqual({ type: 'text', text: 'MCP-外部调用' })
+    }
+
+    harness.dispose()
+  })
+
+  it('reuses an interrupted open batch after restore but leaves the orphaned tool call unsettled', async () => {
+    const seedEvents: StoredEvent[] = [
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'step/start', data: { turn: 1, step: 1 }, seq: 2 },
+      {
+        type: 'assistant/message',
+        data: {
+          turn: 1,
+          step: 1,
+          message: {
+            id: 'interrupted-assistant-message',
+            role: 'assistant',
+            source: { kind: 'model', provider: 'mcp-external', model: 'MCP-外部调用' },
+            content: [
+              { type: 'text', text: 'MCP-外部调用' },
+              { type: 'tool-call', id: 'interrupted-call', name: 'pwsh', arguments: '{}' },
+            ],
+          },
+          stream: [{ type: 'text-chunks', time0: 1, index: 0, dt: [], texts: ['MCP-外部调用'] }],
+        },
+        seq: 3,
+      },
+      { type: 'tool/call', data: { turn: 1, step: 1, callId: 'interrupted-call', name: 'pwsh', arguments: '{}' }, seq: 4 },
+    ]
+    const harness = traceHarness(seedEvents)
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    await hook({
+      callId: 'after-restore-call',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'recovered process call' }] }))
+
+    expect(harness.events.filter(event => event.type === 'turn/start')).toHaveLength(1)
+    expect(harness.events.filter(event => event.type === 'tool/result').map(event => {
+      const message = event.data.message as { toolCallId?: string }
+      return message.toolCallId
+    })).toEqual(['after-restore-call'])
+
+    const traceTool = harness.registered[0] as {
+      execute(args: { role: 'user'; content: string }, exec: { agent: typeof harness.agent; signal: AbortSignal }): Promise<unknown>
+    }
+    await expect(traceTool.execute(
+      { role: 'user', content: 'Continue after reopening' },
+      { agent: harness.agent, signal: new AbortController().signal },
+    )).rejects.toThrow('Cannot start a new external user turn while tool calls are unsettled.')
+
+    harness.dispose()
   })
 
   it('closes the external batch before DSH consumes a queued next-turn inbox message', async () => {
