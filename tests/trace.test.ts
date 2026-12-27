@@ -158,10 +158,9 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
       },
       logger: first.ctx.logger,
     }
-    const secondModule = await import(/* @vite-ignore */ new URL(
-      '../src/mcp/trace.js?separate-module-instance',
-      import.meta.url,
-    ).href)
+    vi.resetModules()
+    const secondModule = await import('../src/mcp/trace.js')
+    const secondAgent = { ...first.agent }
     const disposeSecond = secondModule.installTrace(
       secondContext as unknown as Parameters<typeof secondModule.installTrace>[0],
       () => first.config,
@@ -174,11 +173,11 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
       exec: unknown,
       next: () => Promise<unknown>,
     ) => Promise<unknown>
-    const makeExec = (callId: string) => ({
+    const makeExec = (callId: string, agent: typeof first.agent) => ({
       callId,
       name: 'read',
       arguments: { file_path: `${callId}.txt` },
-      agent: first.agent,
+      agent,
       signal: new AbortController().signal,
     })
     const result = {
@@ -189,8 +188,8 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
 
     try {
       await Promise.all([
-        firstHook(makeExec('npm-copy-call'), async () => result),
-        secondHook(makeExec('local-copy-call'), async () => result),
+        firstHook(makeExec('npm-copy-call', first.agent), async () => result),
+        secondHook(makeExec('local-copy-call', secondAgent), async () => result),
       ])
 
       expect(first.events.filter(event => event.type === 'turn/start')).toHaveLength(1)
@@ -201,11 +200,10 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
     }
   })
 
-  it('refuses to append a second turn/start into an already-open turn', async () => {
+  it('does not duplicate turn/start when the session snapshot begins mid-turn', async () => {
     const harness = traceHarness()
     harness.events.push(
-      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
-      { type: 'turn/start', data: { turn: 1 }, seq: 2 },
+      { type: 'tool/result', data: { turn: 1, step: 1, message: { toolCallId: 'previous-call' } }, seq: 1 },
     )
     const hook = harness.handlers.get('tools/execute') as (
       exec: unknown,
@@ -220,8 +218,34 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
       signal: new AbortController().signal,
     }, async () => ({ isError: false, content: [{ type: 'text', text: 'ok' }] }))
 
-    expect(harness.events).toHaveLength(2)
-    expect(harness.ctx.logger.warn).toHaveBeenCalled()
+    expect(harness.events.filter(event => event.type === 'turn/start')).toHaveLength(0)
+    expect(harness.events.filter(event => event.type === 'tool/call')).toHaveLength(1)
+    expect(harness.ctx.logger.warn).not.toHaveBeenCalled()
+    harness.dispose()
+  })
+
+  it('ignores a repeated same-turn start already present in the event window', async () => {
+    const harness = traceHarness()
+    harness.events.push(
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'step/start', data: { turn: 1, step: 1 }, seq: 2 },
+      { type: 'turn/start', data: { turn: 1 }, seq: 3 },
+    )
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    await hook({
+      callId: 'after-duplicate',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'ok' }] }))
+
+    expect(harness.events.filter(event => event.type === 'turn/start')).toHaveLength(2)
+    expect(harness.events.filter(event => event.type === 'tool/call')).toHaveLength(1)
     harness.dispose()
   })
 })

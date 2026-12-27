@@ -10,8 +10,22 @@ const TRACE_COORDINATION_KEY = Symbol.for('dsh-mcp-server-pro.trace-coordination
 const traceCoordination = globalThis[TRACE_COORDINATION_KEY] ??= {
   busyAgents: new WeakSet(),
   maintenanceQueues: new WeakMap(),
+  traceQueues: new Map(),
 }
-const { busyAgents, maintenanceQueues } = traceCoordination
+traceCoordination.traceQueues ??= new Map()
+const { busyAgents, maintenanceQueues, traceQueues } = traceCoordination
+
+function withSessionTraceQueue(session, job) {
+  const key = session.id
+  const previous = traceQueues.get(key) ?? Promise.resolve()
+  const current = previous.catch(() => undefined).then(job)
+  const settled = current.then(() => undefined, () => undefined)
+  traceQueues.set(key, settled)
+  void settled.finally(() => {
+    if (traceQueues.get(key) === settled) traceQueues.delete(key)
+  })
+  return current
+}
 
 function textBlock(text) {
   return [{ type: 'text', text }]
@@ -23,13 +37,35 @@ function readBatchState(events) {
   let lastTurn = 0
   let nextStep = 1
   let pending = new Map()
+  let firstEvent = true
 
   for (const event of events) {
     const data = event?.data ?? {}
+    const isFirstEvent = firstEvent
+    firstEvent = false
+    // readSession may return a bounded event window rather than the complete
+    // raw log. If that window starts mid-turn, recover the active turn/step
+    // from the first event carrying those coordinates instead of opening a
+    // duplicate turn when the next external tool is traced.
+    if (turn === null && event?.type !== 'turn/start' && event?.type !== 'turn/end'
+      && Number.isSafeInteger(data.turn)) {
+      turn = data.turn
+      lastTurn = Math.max(lastTurn, data.turn)
+      if (Number.isSafeInteger(data.step)) {
+        step = data.step
+        nextStep = data.step + 1
+      }
+    }
     switch (event?.type) {
       case 'turn/start':
+        if (turn === data.turn) break
         if (turn !== null) {
           throw new Error(`Cannot append a new trace turn while turn ${turn} is still open.`)
+        }
+        // A bounded snapshot can begin at a later turn's start event.
+        if (isFirstEvent && lastTurn === 0 && Number.isSafeInteger(event?.seq) && event.seq > 1
+          && Number.isSafeInteger(data.turn) && data.turn > 1) {
+          lastTurn = data.turn - 1
         }
         if (!Number.isSafeInteger(data.turn) || data.turn !== lastTurn + 1) {
           throw new Error(`Cannot append trace turn ${String(data.turn)}; expected ${lastTurn + 1}.`)
@@ -72,6 +108,7 @@ function readBatchState(events) {
         }
         break
       case 'turn/end':
+        if (Number.isSafeInteger(data.turn)) lastTurn = Math.max(lastTurn, data.turn)
         if (turn === data.turn) {
           turn = null
           step = null
@@ -327,38 +364,38 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
   let batch
 
   try {
-    const state = await currentBatch(ctx, session, signal)
-    if (state.pending.size > 0) {
-      throw new Error('The previous tool call in this external step has not settled.')
-    }
-    batch = startBatch(state)
-    const argumentsJson = JSON.stringify(exec.arguments ?? {})
-    if (typeof argumentsJson !== 'string') {
-      throw new Error('Tool arguments are not JSON serializable.')
-    }
-    const assistantMessage = externalToolCallMessage(exec, argumentsJson)
-    session.append([
-      ...batch.events,
-      ['assistant/message', {
-        turn: batch.turn,
-        step: batch.step,
-        message: assistantMessage,
-        stream: [{
-          type: 'text-chunks',
-          time0: Date.now(),
-          index: 0,
-          dt: [],
-          texts: ['MCP-外部调用'],
+    batch = await withSessionTraceQueue(session, async () => {
+      const state = await currentBatch(ctx, session, signal)
+      const current = startBatch(state)
+      const argumentsJson = JSON.stringify(exec.arguments ?? {})
+      if (typeof argumentsJson !== 'string') {
+        throw new Error('Tool arguments are not JSON serializable.')
+      }
+      const assistantMessage = externalToolCallMessage(exec, argumentsJson)
+      session.append([
+        ...current.events,
+        ['assistant/message', {
+          turn: current.turn,
+          step: current.step,
+          message: assistantMessage,
+          stream: [{
+            type: 'text-chunks',
+            time0: Date.now(),
+            index: 0,
+            dt: [],
+            texts: ['MCP-外部调用'],
+          }],
+        }, { surfaceOp: 'append' }],
+        ['tool/call', {
+          turn: current.turn,
+          step: current.step,
+          callId: exec.callId,
+          name: exec.name,
+          arguments: argumentsJson,
         }],
-      }, { surfaceOp: 'append' }],
-      ['tool/call', {
-        turn: batch.turn,
-        step: batch.step,
-        callId: exec.callId,
-        name: exec.name,
-        arguments: argumentsJson,
-      }],
-    ])
+      ])
+      return current
+    })
   } catch (error) {
     ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] cannot append tool-call trace; executing without trace: %s', String(error))
     return next()
@@ -368,19 +405,21 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
     signal.throwIfAborted()
     const result = await next()
     try {
-      session.append([['tool/result', {
-        turn: batch.turn,
-        step: batch.step,
-        message: toolResultMessage(exec, result),
-        ...(result?.isError === true && result.error?.info ? {
-          error: {
-            name: result.error.info.name,
-            code: result.error.info.code,
-            ...(result.error.info.reason ? { reason: result.error.info.reason } : {}),
-          },
-        } : {}),
-        ...(result?.meta === undefined ? {} : { meta: result.meta }),
-      }, { surfaceOp: 'append' }]])
+      await withSessionTraceQueue(session, async () => {
+        session.append([['tool/result', {
+          turn: batch.turn,
+          step: batch.step,
+          message: toolResultMessage(exec, result),
+          ...(result?.isError === true && result.error?.info ? {
+            error: {
+              name: result.error.info.name,
+              code: result.error.info.code,
+              ...(result.error.info.reason ? { reason: result.error.info.reason } : {}),
+            },
+          } : {}),
+          ...(result?.meta === undefined ? {} : { meta: result.meta }),
+        }, { surfaceOp: 'append' }]])
+      })
     } catch (error) {
       ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] tool ran but its result trace could not be appended: %s', String(error))
     }
@@ -388,19 +427,21 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
   } catch (error) {
     const details = errorDetails(error)
     try {
-      session.append([['tool/result', {
-        turn: batch.turn,
-        step: batch.step,
-        message: {
-          id: randomUUID(),
-          role: 'tool',
-          source: { kind: 'tool', callId: exec.callId },
-          toolCallId: exec.callId,
-          isError: true,
-          content: textBlock(details.message),
-        },
-        error: { name: error?.name ?? 'Error', code: details.code, reason: details.message },
-      }, { surfaceOp: 'append' }]])
+      await withSessionTraceQueue(session, async () => {
+        session.append([['tool/result', {
+          turn: batch.turn,
+          step: batch.step,
+          message: {
+            id: randomUUID(),
+            role: 'tool',
+            source: { kind: 'tool', callId: exec.callId },
+            toolCallId: exec.callId,
+            isError: true,
+            content: textBlock(details.message),
+          },
+          error: { name: error?.name ?? 'Error', code: details.code, reason: details.message },
+        }, { surfaceOp: 'append' }]])
+      })
     } catch (traceError) {
       ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] failed tool result could not be traced: %s', String(traceError))
     }
