@@ -518,6 +518,28 @@ describe('plugin and blacklist policies', () => {
     expect(tools.calls).toHaveLength(1)
   })
 
+  it('passes mounted mcp__ tools through to the DSH Agent scope', async () => {
+    const tools = fakeTools({ visible: ['mcp__editroom__get_project'] })
+    const driver = driverWith({ tools: tools.tools })
+    const listed = await driver.listAgentTools({ sessionId: SESSION })
+    expect(listed.tools.map((tool) => tool.name)).toContain('mcp__editroom__get_project')
+    await driver.callAgentTool({ name: 'mcp__editroom__get_project', sessionId: SESSION, timeoutMs: 1_000 })
+    expect(tools.calls).toHaveLength(1)
+  })
+
+  it('applies the plugin deny list to mounted mcp__ tools', async () => {
+    const tools = fakeTools({ visible: ['mcp__editroom__get_project'] })
+    const driver = driverWith({
+      tools: tools.tools,
+      config: { pluginDeny: ['mcp__editroom__get_project'] },
+    })
+    const listed = await driver.listAgentTools({ sessionId: SESSION })
+    expect(listed.tools).toHaveLength(0)
+    await expect(driver.callAgentTool({
+      name: 'mcp__editroom__get_project', sessionId: SESSION, timeoutMs: 1_000,
+    })).rejects.toThrow(/not exposed/)
+  })
+
   it('allows an explicitly enabled plugin tool and denies it when also blocked', async () => {
     const tools = fakeTools({ visible: ['local@demo.echo'] })
     const driver = driverWith({ tools: tools.tools, config: { pluginAllow: ['local@demo.echo'] } })

@@ -13,10 +13,14 @@ const traceCoordination = globalThis[TRACE_COORDINATION_KEY] ??= {
   maintenanceQueues: new WeakMap(),
   traceQueues: new Map(),
   flushWarnings: new WeakSet(),
+  externalBatches: new Map(),
+  pendingInboxMessages: new Map(),
 }
 traceCoordination.traceQueues ??= new Map()
 traceCoordination.flushWarnings ??= new WeakSet()
-const { busyAgents, maintenanceQueues, traceQueues, flushWarnings } = traceCoordination
+traceCoordination.externalBatches ??= new Map()
+traceCoordination.pendingInboxMessages ??= new Map()
+const { busyAgents, maintenanceQueues, traceQueues, flushWarnings, externalBatches, pendingInboxMessages } = traceCoordination
 
 function withSessionTraceQueue(session, job) {
   const key = session.id
@@ -42,6 +46,7 @@ function readBatchState(events) {
   let pending = new Map()
   let external = false
   let orphanedStep = null
+  const pendingInbox = new Set()
   let firstEvent = true
 
   for (const event of events) {
@@ -62,6 +67,17 @@ function readBatchState(events) {
       }
     }
     switch (event?.type) {
+      case 'agent/inbox/spliced':
+        for (const message of Array.isArray(data.inserted) ? data.inserted : []) {
+          if (typeof message?.id === 'string') pendingInbox.add(message.id)
+        }
+        if (Number.isSafeInteger(data.removedCount) && data.removedCount > 0 && (!Array.isArray(data.inserted) || data.inserted.length === 0)) {
+          pendingInbox.clear()
+        }
+        break
+      case 'user/message':
+        if (typeof data.id === 'string') pendingInbox.delete(data.id)
+        break
       case 'turn/start':
         if (turn === data.turn) break
         if (turn !== null) {
@@ -160,7 +176,7 @@ function readBatchState(events) {
     }
   }
 
-  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending, external, orphanedStep, lastSeq: events.at(-1)?.seq ?? 0 }
+  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending, external, orphanedStep, pendingInbox, lastSeq: events.at(-1)?.seq ?? 0 }
 }
 
 function startBatch(state) {
@@ -177,6 +193,57 @@ function closeBatch(batch, reason = { kind: 'completed' }) {
     ...(batch.step === null ? [] : [['step/end', { turn: batch.turn, step: batch.step }]]),
     ['turn/end', { turn: batch.turn, reason }],
   ]
+}
+
+function closeTrackedExternalBatch(ctx, record, reason = { kind: 'completed' }) {
+  if (record.closed) return false
+  if (record.pending.size > 0) {
+    record.closeRequested = true
+    return false
+  }
+  try {
+    record.session.append(closeBatch(record.batch, reason))
+    record.closed = true
+    if (externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
+    void flushSession(ctx, record.session)
+    return true
+  } catch (error) {
+    ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] could not close external batch for Session %s: %s', record.session.id, String(error))
+    return false
+  }
+}
+
+function noteInboxArrival(ctx, agent, message) {
+  const sessionId = agent?.id
+  if (typeof sessionId !== 'string') return
+  rememberInboxMessage(sessionId, message?.id)
+  const record = externalBatches.get(sessionId)
+  if (record !== undefined) {
+    record.closeRequested = true
+    closeTrackedExternalBatch(ctx, record, { kind: 'completed' })
+  }
+}
+
+function inboxMessagesOf(sessionId) {
+  return pendingInboxMessages.get(sessionId)
+}
+
+function rememberInboxMessage(sessionId, messageId) {
+  if (typeof messageId !== 'string' || messageId === '') return
+  let messages = pendingInboxMessages.get(sessionId)
+  if (messages === undefined) {
+    messages = new Set()
+    pendingInboxMessages.set(sessionId, messages)
+  }
+  messages.add(messageId)
+}
+
+function forgetInboxMessage(sessionId, messageId) {
+  if (typeof messageId !== 'string' || messageId === '') return
+  const messages = pendingInboxMessages.get(sessionId)
+  if (messages === undefined) return
+  messages.delete(messageId)
+  if (messages.size === 0) pendingInboxMessages.delete(sessionId)
 }
 
 function externalToolCallMessage(exec, argumentsJson) {
@@ -487,8 +554,12 @@ function makeTraceMessageTool(ctx, getConfig) {
           await recoverExternalResidue(ctx, session, state)
           state = await currentBatch(ctx, session, signal)
         }
+        if (state.turn === null && (state.pendingInbox.size > 0 || (inboxMessagesOf(session.id)?.size ?? 0) > 0)) {
+          throw new Error('Cannot open an external trace turn while the DSH Agent has queued inbox messages; wait until it consumes or discards them.')
+        }
         signal.throwIfAborted()
         const appended = appendExternalMessage(session, state, args.role, args.content)
+        if (state.external) externalBatches.delete(session.id)
         await flushSession(ctx, session)
         return {
           ok: true,
@@ -507,13 +578,11 @@ async function hasQueuedNextTurn(ctx, session, batch) {
   const events = (snapshot.events ?? []).filter(event =>
     Number.isSafeInteger(event?.seq) && event.seq > batch.startSeq,
   )
-  const queued = events.some(event =>
-    event.type === 'agent/inbox/spliced' && event.data?.target === 'next-turn',
-  )
+  const state = readBatchState(snapshot.events ?? [])
   const alreadyClosed = events.some(event =>
     event.type === 'turn/end' && event.data?.turn === batch.turn,
   )
-  return queued && !alreadyClosed
+  return state.pendingInbox.size > 0 && !alreadyClosed
 }
 
 async function executeExternalToolCall(ctx, session, exec, next, signal) {
@@ -548,8 +617,14 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
           arguments: argumentsJson,
         }],
       ])
+      let record = externalBatches.get(session.id)
+      if (record === undefined || record.batch.turn !== current.turn) {
+        record = { session, batch: current, pending: new Set(), closeRequested: false, closed: false }
+        externalBatches.set(session.id, record)
+      }
+      record.pending.add(exec.callId)
       await flushSession(ctx, session)
-      return current
+      return { ...current, record }
     })
   } catch (error) {
     ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] cannot append tool-call trace; executing without trace: %s', String(error))
@@ -580,9 +655,10 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
         // inside runMaintenance, so the Agent Loop cannot start its queued turn
         // until this external batch has been closed.
         if (await hasQueuedNextTurn(ctx, session, batch)) {
-          session.append(closeBatch(batch))
-          await flushSession(ctx, session)
+          batch.record.closeRequested = true
         }
+        batch.record.pending.delete(exec.callId)
+        if (batch.record.closeRequested) closeTrackedExternalBatch(ctx, batch.record)
       })
     } catch (error) {
       ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] tool ran but its result trace could not be appended: %s', String(error))
@@ -607,9 +683,10 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
         }, { surfaceOp: 'append' }]])
         await flushSession(ctx, session)
         if (await hasQueuedNextTurn(ctx, session, batch, signal)) {
-          session.append(closeBatch(batch))
-          await flushSession(ctx, session)
+          batch.record.closeRequested = true
         }
+        batch.record.pending.delete(exec.callId)
+        if (batch.record.closeRequested) closeTrackedExternalBatch(ctx, batch.record)
       })
     } catch (traceError) {
       ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] failed tool result could not be traced: %s', String(traceError))
@@ -634,6 +711,15 @@ export function installTrace(ctx, getConfig) {
 
   let disposeTool
   let disposeHook
+  const disposeInboxArrival = ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+    noteInboxArrival(ctx, agent, message)
+  }, { global: true })
+  const disposeInboxClaimed = ctx.on('agent/inbox/claimed', ({ agent, message }) => {
+    forgetInboxMessage(agent?.id, message?.id)
+  }, { global: true })
+  const disposeInboxDiscarded = ctx.on('agent/inbox/discarded', ({ agent, message }) => {
+    forgetInboxMessage(agent?.id, message?.id)
+  }, { global: true })
   const disposeResumeRecovery = ctx.on('agent/created', async ({ agent, source }) => {
     if (!['resume', 'startup'].includes(source) || !agent?.session || typeof agent.runMaintenance !== 'function') return
     try {
@@ -686,6 +772,9 @@ export function installTrace(ctx, getConfig) {
   const disposeConfigWatch = ctx.on('loader/volatile-update', reconcile)
   return () => {
     disposeConfigWatch()
+    disposeInboxArrival()
+    disposeInboxClaimed()
+    disposeInboxDiscarded()
     disposeHook?.()
     disposeTool?.()
     disposeResumeRecovery()

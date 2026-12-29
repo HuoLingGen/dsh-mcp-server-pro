@@ -31,6 +31,7 @@ function traceHarness(seedEvents: StoredEvent[] = []) {
     },
   }
   const agent = {
+    id: session.id,
     session,
     status: 'idle',
     async runMaintenance<T>(job: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -547,6 +548,80 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
     expect(resultIndex).toBeGreaterThanOrEqual(0)
     expect(inboxIndex).toBeGreaterThan(resultIndex)
     expect(endIndex).toBeGreaterThan(inboxIndex)
+    harness.dispose()
+  })
+
+  it('closes an idle external batch as soon as a new DSH inbox message arrives', async () => {
+    const harness = traceHarness()
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+    const inboxInserted = harness.handlers.get('agent/inbox/inserted') as (payload: unknown) => void
+
+    await hook({
+      callId: 'external-before-inbox',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'ok' }] }))
+
+    expect(harness.events.some(event => event.type === 'turn/end')).toBe(false)
+    harness.agent.session.append([['agent/inbox/spliced', {
+      target: 'next-turn',
+      start: 0,
+      inserted: [{ id: 'queued-after-external', role: 'user', content: [] }],
+    }]])
+    inboxInserted({
+      agent: harness.agent,
+      message: { id: 'queued-after-external', role: 'user', content: [] },
+    })
+
+    expect(harness.events.filter(event => event.type === 'turn/start').map(event => event.data.turn)).toEqual([1])
+    expect(harness.events.filter(event => event.type === 'turn/end').map(event => event.data.turn)).toEqual([1])
+    expect(harness.events.at(-1)?.type).toBe('turn/end')
+
+    await hook({
+      callId: 'external-after-inbox',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'next' }] }))
+    expect(harness.events.filter(event => event.type === 'turn/start').map(event => event.data.turn)).toEqual([1, 2])
+    harness.dispose()
+  })
+
+  it('defers closing an external batch until its in-flight tool result is durable', async () => {
+    const harness = traceHarness()
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+    const inboxInserted = harness.handlers.get('agent/inbox/inserted') as (payload: unknown) => void
+    let settleTool!: (value: unknown) => void
+    const toolResult = new Promise(resolve => { settleTool = resolve })
+
+    const running = hook({
+      callId: 'external-in-flight',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, () => toolResult)
+
+    await vi.waitFor(() => expect(harness.events.some(event => event.type === 'tool/call')).toBe(true))
+    inboxInserted({
+      agent: harness.agent,
+      message: { id: 'queued-during-tool', role: 'user', content: [] },
+    })
+    expect(harness.events.some(event => event.type === 'turn/end')).toBe(false)
+
+    settleTool({ isError: false, content: [{ type: 'text', text: 'finished' }] })
+    await running
+    expect(harness.events.at(-1)?.type).toBe('turn/end')
+    expect(harness.events.filter(event => event.type === 'turn/end')).toHaveLength(1)
     harness.dispose()
   })
 

@@ -5976,7 +5976,11 @@ export class DshDriver {
   /** Apply the same access rule to listing and execution. */
   private isAgentToolAllowed(name: string): boolean {
     const policy = this.config.agentTools
-    if (name.startsWith('local@')) {
+    // DSH 0.4+ exposes mounted MCP tools as `mcp__<server>__<tool>` rather
+    // than the older `local@...` form. Keep policy classification aligned
+    // with the catalog identity helper, otherwise these tools fall through
+    // to the built-in allow-list and silently disappear from dsh_tool_list.
+    if (agentToolNameIdentity(name).source === 'plugin') {
       // Unlisted plugin tools are passed through to the DSH Agent's own scope.
       // pluginAllow records an explicit operator choice in the UI/config, but never
       // widens that scope; pluginDeny is the endpoint's additional hard block.

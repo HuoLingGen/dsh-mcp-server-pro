@@ -1,0 +1,10 @@
+# DSH 工作区会话
+
+- 工作区：`L:\2software\9dev-tools\dsh-aming-pro\dsh-mcp-server-pro`
+- 分组名：`dsh-mcp-server-pro`
+- 当前会话 ID：`session-ad97608b-530f-40de-b58b-1fb49cf97051`
+- 上一会话 ID（保留）：`session-cdffe7be-c3ef-4364-9b42-0aa51577764d`
+- 更早会话 ID（保留）：`session-cd497ced-ad2b-43e0-8160-8008ff96a505`
+- 创建日期：2026-12-29
+
+断线重连时优先使用当前会话 ID 调用 DSH MCP 的 session_status / session_messages。旧会话保留作故障追溯，不要继续向其中写入工具调用。
