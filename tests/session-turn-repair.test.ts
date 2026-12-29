@@ -57,7 +57,7 @@ describe('repair-session-turn-collision', () => {
     const raw = zstdDecompressSync(readFileSync(file)).toString('utf8')
     const events = raw.trim().split('\n').map((line) => JSON.parse(line))
     events.splice(4, 0, { type: 'tool/call', seq: 4, time: 5, data: { turn: 1, step: 1, callId: 'pending', name: 'read', arguments: '{}' } })
-    for (let i = 4; i < events.length; i += 1) events[i].seq = i
+    for (let i = 4; i < events.length; i += 1) events[i].seq = i - 1
     writeFileSync(file, zstdCompressSync(Buffer.from(events.map((event) => JSON.stringify(event)).join('\n') + '\n')))
     const script = resolve('scripts/repair-session-turn-collision.mjs')
     expect(() => execFileSync(process.execPath, [script, file], { encoding: 'utf8', stdio: 'pipe' })).toThrow(/unsettled tool call/)

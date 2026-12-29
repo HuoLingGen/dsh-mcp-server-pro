@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { zstdCompressSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
@@ -67,10 +68,7 @@ function session(home: string, key: string, id: string, events: unknown[], ageMi
     lines.push(JSON.stringify({ ...(event as object), seq: index, time: 1_700_000_000_000 + index }))
   })
   const logPath = join(dir, 'session.v4.jsonl.zstd')
-  const encoded = spawnSync('zstd', ['-q', '-f', '-o', logPath], {
-    input: `${lines.join('\n')}\n`,
-  })
-  expect(encoded.status, String(encoded.stderr)).toBe(0)
+  writeFileSync(logPath, zstdCompressSync(Buffer.from(`${lines.join('\n')}\n`)))
   writeFileSync(join(dir, 'session.lock'), '')
   const stamp = new Date(Date.now() - ageMinutes * 60_000)
   for (const path of [logPath, join(dir, 'session.lock'), dir]) utimesSync(path, stamp, stamp)
@@ -297,9 +295,7 @@ describe('tools/clean-probe-sessions.mjs', { timeout: 30_000 }, () => {
       seq: 0,
       time: 1_700_000_000_000,
     }
-    spawnSync('zstd', ['-q', '-f', '-o', join(dir, 'session.v3.jsonl.zstd')], {
-      input: `${JSON.stringify(header)}\n${JSON.stringify(prompt)}\n`,
-    })
+    writeFileSync(join(dir, 'session.v3.jsonl.zstd'), zstdCompressSync(Buffer.from(`${JSON.stringify(header)}\n${JSON.stringify(prompt)}\n`)))
     const applied = run(store, ['--yes', '--fresh-mins', '0'])
     expect(applied.code).toBe(0)
     expect(applied.output).toContain('moved 1 session(s)')

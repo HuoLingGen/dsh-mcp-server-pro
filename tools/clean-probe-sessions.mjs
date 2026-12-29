@@ -53,10 +53,10 @@
  *   node tools/clean-probe-sessions.mjs --home ~/.dsh --yes  # another store
  *   node tools/clean-probe-sessions.mjs --fresh-mins 0       # disable the freshness brake
  */
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { zstdDecompressSync } from 'node:zlib'
 
 const argv = process.argv.slice(2)
 const flag = (name) => argv.includes(name)
@@ -105,9 +105,11 @@ function logOf(dir) {
 
 /** Read a session's log, if it has one (all formats the harness has used). */
 function readLog(file) {
-  const decoded = spawnSync('zstd', ['-dc', file], { maxBuffer: 512 * 1024 * 1024 })
-  if (decoded.status !== 0 || decoded.stdout === undefined) return undefined
-  return decoded.stdout.toString('utf8')
+  try {
+    return zstdDecompressSync(readFileSync(file), { maxOutputLength: 512 * 1024 * 1024 }).toString('utf8')
+  } catch {
+    return undefined
+  }
 }
 
 /**
