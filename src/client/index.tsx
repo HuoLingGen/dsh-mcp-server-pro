@@ -120,15 +120,30 @@ function PluginsPageCell(props: SectionProps) {
   return <McpSection {...props} heading />
 }
 
-/** Small MCP/network glyph used by the host's sidebar panel list. */
+/** Brand mark used by the host's sidebar panel list. */
 function McpPanelIcon({ size }: { size?: number }) {
   const edge = typeof size === 'number' && size > 0 ? size : 16
   return (
-    <svg width={edge} height={edge} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="5" r="2.5" />
-      <circle cx="5" cy="18" r="2.5" />
-      <circle cx="19" cy="18" r="2.5" />
-      <path d="M10.7 7.1 6.3 15.8M13.3 7.1l4.4 8.7M7.5 18h9" />
+    <svg width={edge} height={edge} viewBox="0 0 512 512" aria-hidden="true">
+      <defs>
+        <linearGradient id="dsh-mcp-panel-gradient" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#22D3EE" />
+          <stop offset=".52" stopColor="#2563EB" />
+          <stop offset="1" stopColor="#5145CD" />
+        </linearGradient>
+      </defs>
+      <circle cx="256" cy="256" r="256" fill="currentColor" opacity=".06" />
+      <path fill="url(#dsh-mcp-panel-gradient)" d="M64 404V108Q64 76 96 76H139Q160 76 174 96L256 207 338 96Q352 76 373 76H416Q448 76 448 108V404Q448 436 416 436H386Q354 436 354 404V190L282 287Q272 301 256 301T230 287L158 190V404Q158 436 126 436H96Q64 436 64 404Z" />
+      <g transform="translate(326 326)">
+        <circle cx="76" cy="76" r="76" fill="#FFFFFF" opacity=".96" />
+        <circle cx="76" cy="76" r="68" fill="#2563EB" opacity=".09" />
+        <g fill="none" stroke="#1746A2" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="37" y="39" width="78" height="31" rx="8" />
+          <rect x="37" y="82" width="78" height="31" rx="8" />
+          <path d="M49 54h2M49 97h2" />
+          <path d="M67 54h34M67 97h34" strokeWidth="6" />
+        </g>
+      </g>
     </svg>
   )
 }

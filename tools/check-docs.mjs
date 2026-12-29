@@ -210,7 +210,7 @@ function schemaOptionsOf(source) {
   return tools
 }
 
-const enReadme = read('README.md')
+const enReadme = read('docs/README-DETAILS.md')
 const zhReadme = read('docs/README-DETAILS.zh.md')
 for (const tool of schemaOptionsOf(toolsSource)) {
   for (const key of tool.keys) {
@@ -218,7 +218,7 @@ for (const tool of schemaOptionsOf(toolsSource)) {
     const inZh = zhReadme.includes(`\`${key}\``)
     if (inEn !== inZh) {
       problems.push(
-        `README.md ${inEn ? 'documents' : 'never mentions'} option "${key}" of ${tool.name}, while README.zh.md ${inZh ? 'does' : 'does not'}`,
+        `docs/README-DETAILS.md ${inEn ? 'documents' : 'never mentions'} option "${key}" of ${tool.name}, while docs/README-DETAILS.zh.md ${inZh ? 'does' : 'does not'}`,
       )
     }
   }
@@ -313,7 +313,7 @@ const sampleExpectations = [
   ['limits.agentToolTimeoutMs', 'DEFAULT_LIMITS'],
   ['approval.policy', 'DEFAULT_APPROVAL'],
 ]
-for (const readmePath of ['README.md', 'README.zh.md']) {
+for (const readmePath of ['docs/README-DETAILS.md', 'docs/README-DETAILS.zh.md']) {
   const sampleMatch = [...read(readmePath).matchAll(/```yaml\r?\n([\s\S]*?)```/g)]
     .find((match) => match[1].startsWith('- id: dsh-mcp-server-pro'))
   if (sampleMatch === undefined) {
@@ -376,7 +376,7 @@ for (const readmePath of ['README.md', 'README.zh.md']) {
 // These numbers are stated in prose and enforced in code. A cap raised in one place and
 // not the other is a lie in documentation that no other check owns.
 
-const readmeText = read('README.md')
+const readmeText = read('docs/README-DETAILS.md')
 const claimChecks = [
   { file: 'src/dsh/driver.ts', name: 'MAX_IMAGE_BYTES', readme: /Capped at (\d+) MiB/, compute: (value) => value / (1024 * 1024), unit: 'MiB image cap' },
   { file: 'src/mcp/http.ts', name: 'MAX_REQUEST_BYTES', readme: /over (\d+) MiB/, compute: (value) => value / (1024 * 1024), unit: 'MiB request-body cap' },
@@ -401,9 +401,9 @@ for (const spec of claimChecks) {
   const expected = spec.compute(value)
   const claimed = spec.readme.exec(readmeText)
   if (claimed === null) {
-    problems.push(`README.md no longer states the ${spec.unit}`)
+    problems.push(`docs/README-DETAILS.md no longer states the ${spec.unit}`)
   } else if (Number(claimed[1]) !== expected) {
-    problems.push(`README.md claims ${claimed[1]} for the ${spec.unit}, the code says ${expected}`)
+    problems.push(`docs/README-DETAILS.md claims ${claimed[1]} for the ${spec.unit}, the code says ${expected}`)
   }
 }
 
@@ -478,7 +478,7 @@ function tableRows(path, heading) {
   return rows
 }
 
-for (const [path, heading] of [['README.md', '## Tools'], ['docs/README-DETAILS.zh.md', '## 工具']]) {
+for (const [path, heading] of [['docs/README-DETAILS.md', '## Tools'], ['docs/README-DETAILS.zh.md', '## 工具']]) {
   const rows = tableRows(path, heading)
   const seen = new Set()
   const duplicates = []
@@ -556,7 +556,7 @@ const configOptional = new Set([
   'agentTools.pluginAllow', 'agentTools.pluginDeny', 'agentTools.policy',
   'skills.deny',
 ])
-for (const [path, heading] of [['README.md', '## Configuration'], ['docs/README-DETAILS.zh.md', '## 配置']]) {
+for (const [path, heading] of [['docs/README-DETAILS.md', '## Configuration'], ['docs/README-DETAILS.zh.md', '## 配置']]) {
   const sample = sampleKeys(path, heading)
   const sampleLeaves = [...sample].filter((key) => key.includes('.'))
   for (const key of sampleLeaves) {
@@ -646,7 +646,7 @@ const prepareScript = typeof pkg.scripts?.prepare === 'string' && pkg.scripts.pr
 const buildOutputIgnored = /^lib\/$/m.test(gitignore)
 if (prepareScript && buildOutputIgnored) {
   const allowBuildsKey = `${pkg.name}@${pkg.repository?.url ?? ''}`
-  for (const [path, text] of [['README.md', enReadme], ['docs/README-DETAILS.zh.md', zhReadme]]) {
+  for (const [path, text] of [['docs/README-DETAILS.md', enReadme], ['docs/README-DETAILS.zh.md', zhReadme]]) {
     if (!text.includes(allowBuildsKey)) {
       problems.push(`${path}: git installs run prepare (lib/ is gitignored), so it must carry the allowBuilds key "${allowBuildsKey}"`)
     }
