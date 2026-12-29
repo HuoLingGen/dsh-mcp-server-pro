@@ -6,6 +6,13 @@ plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.70.3
+
+- **Human approval for background shell jobs.** Routes background shell mutations through the approval guard so a job cannot bypass the configured approval policy by outliving its initiating tool call.
+- **Approval policy semantics and auditability.** Restores the inherited policy behavior, clarifies the distinction between plugin-endpoint mutation approvals and DSH Agent tool approvals, and records the source of approval requests.
+- **Idempotent OAuth refresh retries.** Makes repeated refresh attempts safe under retry/concurrency conditions and improves audit evidence without logging token secrets.
+- **Regression coverage and audit documentation.** Adds a test proving deny policy rejects immediately rather than waiting for the human-approval timeout, and qualifies capability claims that still lack live Host verification.
+
 ## 0.70.2
 
 - **Expose mounted MCP Agent tools.** Fixes discovery and invocation of Agent tools registered through the DSH Web Server mount, so clients can enumerate the mounted tool set and call the selected tools through the direct MCP tool channel.
