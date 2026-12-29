@@ -51,7 +51,7 @@
 - **inbox 队列功能整体状态：未测试。** 按用户决定，不再深入研究，不对其正确性、竞态处理或日志生命周期作任何通过/失败判断。
 - Vitest targeted tests 本轮没有执行。此前测试运行遇到受限环境的 `spawn EPERM`，扩大权限的申请已被用户拒绝；本记录尊重该决定，不通过其他执行通道绕过。
 - `pnpm typecheck` 和 `pnpm build` 仅证明静态类型检查与构建成功，不能替代 Vitest 或完整运行时测试。
-- 历史损坏会话的 DSH 注册表/索引恢复情况不属于本次 editroom 联通验证结论；修复后的日志文件结构不能单独证明旧会话已能在 DSH UI 中加载。
+- 历史损坏会话 `session-8f4a8324-34f2-46cc-a10e-946c7453f2ef` 当前 `session_status` 仍返回 `logReadable=false`，且 `session_list` 未返回该 ID。工作区列表仍曾列出该 ID，但会话列表返回了另一个不同 ID `session-22dbdf27-d326-49b7-96bd-e9c4f7b445bb`；该 ID 的日志可读，但只含一条被中断的 plugin_manager 调用，与原损坏会话不是同一 ID。没有擅自改写注册表或将两个 ID 视为同一会话。修复后的日志文件结构不能单独证明旧会话已能在 DSH UI 中加载。
 
 ## 可复核命令
 
