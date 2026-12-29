@@ -21,6 +21,14 @@ Two separate failure patterns are visible and must not be conflated:
 | `session-a3beb944-4464-44da-b1de-a11f1e2dc89b` | 177 / 177 | 156 turns; one 22-call batch, remaining calls mostly one per turn | All turns closed |
 | `session-ad97608b-530f-40de-b58b-1fb49cf97051` | 99 calls / 98 results at inspection | Sequential calls each received a separate turn; final turn was still active | Prior turns closed; final call was still in progress |
 
+The exact lifecycle audit found **no duplicate turn numbers, no turn/end without a matching start, no step/end without a matching step/start, no duplicate tool-call IDs, and no sequence gaps** in these six samples.
+
+- The two open-tail samples each have exactly one `turn/start(1)` and one `step/start(1,1)`, but no matching end event. Their 12/12 and 48/48 tool calls/results match by call ID.
+- The 91-call sample has `turn/start=[1]`, `turn/end=[1]`, and one matching step pair.
+- The 137-call sample has `turn/start=[1,2]`, `turn/end=[1,2]`, and two matching step pairs.
+- The 177-call sample has turn IDs 1–156 with all 156 matching ends and 156 matching step pairs; all 177 calls have matching results.
+- The active session at inspection has turn IDs 1–118, ends 1–117, and one pending tool call in turn 118. Its final `job/registered` event shows the last turn was still executing at inspection, so it is not evidence of shutdown damage.
+
 The two long-batch sessions with missing tails have no sequence gaps and all recorded tool calls have results. The 91-call and 137-call examples demonstrate that long batches can close correctly.
 
 ## Root cause: stale inbox state closes each batch
