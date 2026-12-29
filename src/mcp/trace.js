@@ -199,7 +199,7 @@ function closeBatch(batch, reason = { kind: 'completed' }) {
   ]
 }
 
-function closeTrackedExternalBatch(ctx, record, reason = { kind: 'completed' }) {
+async function closeTrackedExternalBatch(ctx, record, reason = { kind: 'completed' }) {
   if (record.closed) return false
   if (record.pending.size > 0) {
     record.closeRequested = true
@@ -209,7 +209,7 @@ function closeTrackedExternalBatch(ctx, record, reason = { kind: 'completed' }) 
     record.session.append(closeBatch(record.batch, reason))
     record.closed = true
     if (externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
-    void flushSession(ctx, record.session)
+    await flushSession(ctx, record.session)
     return true
   } catch (error) {
     ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] could not close external batch for Session %s: %s', record.session.id, String(error))
@@ -255,7 +255,7 @@ function noteInboxArrival(ctx, agent, message) {
   const record = externalBatches.get(sessionId)
   if (record !== undefined) {
     record.closeRequested = true
-    closeTrackedExternalBatch(ctx, record, { kind: 'completed' })
+    void closeTrackedExternalBatch(ctx, record, { kind: 'completed' })
   }
 }
 
@@ -693,7 +693,7 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
           batch.record.closeRequested = true
         }
         batch.record.pending.delete(exec.callId)
-        if (batch.record.closeRequested) closeTrackedExternalBatch(ctx, batch.record)
+        if (batch.record.closeRequested) await closeTrackedExternalBatch(ctx, batch.record)
       })
     } catch (error) {
       ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] tool ran but its result trace could not be appended: %s', String(error))
@@ -717,11 +717,11 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
           error: { name: error?.name ?? 'Error', code: details.code, reason: details.message },
         }, { surfaceOp: 'append' }]])
         await flushSession(ctx, session)
-        if (await hasQueuedNextTurn(ctx, session, batch, signal)) {
+        if (ENABLE_INBOX_BATCH_BOUNDARY && await hasQueuedNextTurn(ctx, session, batch, signal)) {
           batch.record.closeRequested = true
         }
         batch.record.pending.delete(exec.callId)
-        if (batch.record.closeRequested) closeTrackedExternalBatch(ctx, batch.record)
+        if (batch.record.closeRequested) await closeTrackedExternalBatch(ctx, batch.record)
       })
     } catch (traceError) {
       ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] failed tool result could not be traced: %s', String(traceError))

@@ -187,6 +187,29 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
     harness.dispose()
   })
 
+  it('closes and flushes an idle external batch during graceful plugin disposal', async () => {
+    const harness = traceHarness()
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    await hook({
+      callId: 'shutdown-completed-call',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'completed' }] }))
+
+    expect(harness.events.some(event => event.type === 'turn/end')).toBe(false)
+    await harness.dispose()
+
+    expect(harness.events.map(event => event.type).slice(-2)).toEqual(['step/end', 'turn/end'])
+    expect(harness.events.filter(event => event.type === 'turn/end')).toHaveLength(1)
+    expect(harness.sessions.flush).toHaveBeenCalledTimes(3)
+  })
+
   it('repairs an interrupted external tool call before a resumed Agent accepts new work', async () => {
     const seedEvents: StoredEvent[] = [
       { type: 'turn/start', data: { turn: 1 }, seq: 1 },
@@ -653,6 +676,44 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
       content: [{ type: 'text', text: 'denied' }],
     })
     harness.dispose()
+  })
+
+  it('keeps a multi-call batch open when a tool fails and stale inbox state exists', async () => {
+    const harness = traceHarness([
+      {
+        type: 'agent/inbox/spliced',
+        data: { inserted: [{ id: 'stale-approval-item' }] },
+        seq: 1,
+      },
+    ])
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    await hook({
+      callId: 'external-call-before-failure',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'first result' }] }))
+
+    await expect(hook({
+      callId: 'external-call-failed',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => {
+      throw new Error('simulated tool failure')
+    })).rejects.toThrow('simulated tool failure')
+
+    expect(harness.events.some(event => event.type === 'tool/result')).toBe(true)
+    expect(harness.events.filter(event => event.type === 'tool/call')).toHaveLength(2)
+    expect(harness.events.filter(event => event.type === 'turn/start')).toHaveLength(1)
+    expect(harness.events.some(event => event.type === 'turn/end')).toBe(false)
+    await harness.dispose()
   })
 
   it('serializes trace writes across separately resolved NPM and local module copies', async () => {

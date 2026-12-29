@@ -55,6 +55,10 @@ The user requested that inbox functionality be temporarily disabled because ther
 
 Inbox queue behavior remains **untested and disabled**. Do not treat unit tests or static checks as live integration evidence.
 
+### Follow-up audit: failed-tool path
+
+After the initial disable, a second source-path audit found one missed call site: the exception/rejection branch after `next()` still called `hasQueuedNextTurn()` without checking `ENABLE_INBOX_BATCH_BOUNDARY`. A thrown tool error could therefore still set `closeRequested` from stale inbox state and close a multi-call batch, even though the successful-result branch was gated. This is now gated by the same disabled flag. A regression case was added with a stale inbox item, one successful call followed by one rejected call, and assertions that both calls remain in one turn with no `turn/end` before disposal. The regression case has **not** been executed because the earlier Vitest permission request was declined.
+
 ## Shutdown and tail handling
 
 Confirmed from current code and installed Cordis type declarations:
@@ -62,6 +66,7 @@ Confirmed from current code and installed Cordis type declarations:
 - `recoverExternalResidue` can repair an open external turn when an Agent is created with source `resume` or `startup`: it records interrupted results for pending external calls and closes the still-open step/turn.
 - Cordis effect disposers may be asynchronous, and fiber unloading awaits them. 
 - `installTrace` now has an async disposer that closes and flushes completed external batches. Calls still pending during disposal are deliberately left for startup recovery rather than being given fabricated results.
+- Tracked batch closure now awaits `sessions.flush()` instead of firing it in the background, and both tool-result branches await that closure. This prevents a completed boundary from being removed from the shutdown-tracked map before its durability barrier has finished.
 
 Important correction: **`session/end-seed` is not a shutdown marker**. The DSH runtime documentation states that only Session construction and fork-seed construction create it, and that it is not a liveness signal. Its presence or absence must not be used to infer whether the main process exited cleanly.
 
@@ -79,8 +84,8 @@ Windows Application Error records in the last 24 hours contained no matching Dee
 ## Current code changes
 
 - `src/index.ts`: GPT Inbox steering is not installed.
-- `src/mcp/trace.js`: inbox-driven boundary and guard logic is disabled; async disposal flushes idle open batches.
-- `tests/trace.test.ts`: three inbox-dependent integration tests are skipped.
+- `src/mcp/trace.js`: inbox-driven boundary and guard logic is disabled; tracked closure awaits its flush; async disposal flushes idle open batches.
+- `tests/trace.test.ts`: three inbox-dependent integration tests are skipped; regression cases cover failed-tool handling with stale inbox state and graceful disposal of an idle batch.
 
 ## Validation status
 
@@ -89,6 +94,7 @@ Windows Application Error records in the last 24 hours contained no matching Dee
 - `pnpm build`: passed; existing non-blocking warnings remain for the missing README overview marker `logo-light.png` and Cordis relative module declarations.
 - `node tools/check-docs.mjs`: passed.
 - `git diff --check`: passed.
+- After the failed-tool-path follow-up, all five static checks above were rerun and passed. The project is installed through a Junction from the DSH profile's `node_modules` to this working tree, so the build output is in the installed path; the already-running DSH process has not been restarted, and runtime behavior with the new build is not yet verified.
 - Vitest was **not run**. The prior request for elevated test permissions was explicitly declined; that decision has not been bypassed. These are static checks only, not runtime proof.
 - No user session log or registry file was modified.
 
