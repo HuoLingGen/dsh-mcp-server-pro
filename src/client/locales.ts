@@ -163,7 +163,7 @@ export const zh: Record<string, string> = {
   'field.limits.agentToolTimeoutMs.hint': 'dsh_tool_call 的默认超时，单次调用可以覆盖。',
 
   'field.approval.policy': '审批策略',
-  'field.approval.policy.hint': '只影响本插件创建或 fork 的会话。继承：插件不干预，完全沿用 DSH 会话层设置；全通过：插件将会话策略设为 never；全不通过：插件将会话策略设为 ask，并拒绝该会话的审批请求。与下方本插件文件和 Shell 工具的人工确认开关相互独立。',
+  'field.approval.policy.hint': '只影响本插件创建或 fork 的会话。继承：插件不干预，完全沿用 DSH 会话层设置；全通过：插件将会话策略设为 never；全不通过：插件将会话策略设为 ask，并由插件立即主动拒绝每个审批请求，不等待人工超时。与下方本插件文件和 Shell 工具的人工确认开关相互独立。',
   'field.approval.policy.inherit': '继承（使用 DSH 会话设置）',
   'field.approval.policy.allow': '全通过（自动批准）',
   'field.approval.policy.deny': '全不通过（自动拒绝）',
@@ -376,7 +376,7 @@ export const en: Record<string, string> = {
   'field.limits.agentToolTimeoutMs.hint': 'The default dsh_tool_call timeout; a single call may override it.',
 
   'field.approval.policy': 'Approval policy',
-  'field.approval.policy.hint': 'Only affects sessions created or forked by this plugin. Inherit leaves the DSH session policy untouched; allow sets the session policy to never; deny sets it to ask and rejects its approval requests. Independent of the human-confirmation switch for this plugin’s own file and shell tools below.',
+  'field.approval.policy.hint': 'Only affects sessions created or forked by this plugin. Inherit leaves the DSH session policy untouched; allow sets the session policy to never; deny actively rejects each approval request immediately (not after a timeout). Independent of the human-confirmation switch for this plugin’s own file and shell tools below.',
   'field.approval.policy.inherit': 'Inherit (use DSH session settings)',
   'field.approval.policy.allow': 'Allow all (auto-approve)',
   'field.approval.policy.deny': 'Deny all (auto-reject)',

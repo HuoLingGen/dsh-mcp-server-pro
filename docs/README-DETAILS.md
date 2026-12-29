@@ -928,7 +928,7 @@ draws a warning at boot, and a generated one is 43 characters of CSPRNG output.
     not request approval in the first place. If a request still reaches the waterfall, the plugin
     returns `allowed-once` for sessions it owns. Create/fork replies report `approvalPolicy: "never"`.
   - `deny` — deny all. The plugin calls `approval.setPolicy(agent, "ask")` so requests enter the
-    approval waterfall, then its highest-priority handler returns `rejected` for every request from
+    approval waterfall, then its highest-priority handler immediately returns `rejected` for every request from
     sessions it owns. Create/fork replies report `approvalPolicy: "ask"`.
   - `allow`/`deny` write the session policy when a session is created/forked and do not change sessions
     not created by this plugin. Switching back to `inherit` later does not automatically restore a

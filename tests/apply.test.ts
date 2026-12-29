@@ -712,8 +712,15 @@ describe('approval answerer', () => {
     }
     expect(created.sessionId).toBe('session-denied')
     expect(created.approvalPolicy).toBe('ask')
-    const denied = await waterfall(root, 'approval/request', { agent: { id: 'session-denied' } }, () => Promise.resolve('unavailable'))
+    let fallbackCalled = false
+    const denied = await waterfall(root, 'approval/request', { agent: { id: 'session-denied' } }, () => {
+      fallbackCalled = true
+      return Promise.resolve('unavailable')
+    })
     expect(denied).toBe('rejected')
+    // The plugin's answerer must claim the waterfall immediately; it must not
+    // delegate to a human prompt or wait for humanTimeoutMs to expire.
+    expect(fallbackCalled).toBe(false)
     const foreign = await waterfall(root, 'approval/request', { agent: { id: 'session-not-owned' } }, () => Promise.resolve('unavailable'))
     expect(foreign).toBe('unavailable')
   })

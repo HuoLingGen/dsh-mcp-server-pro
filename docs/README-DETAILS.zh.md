@@ -802,7 +802,7 @@ token 数字不受影响。钱覆盖会话内每一次 LLM 调用，而 token �
     无需审批的模式，因此通常不会产生审批请求。若请求仍进入 waterfall，插件对自己拥有的会话返回
     `allowed-once`。创建/fork 回复带 `approvalPolicy: "never"`。
   - `deny` —— 全不通过。插件通过 `approval.setPolicy(agent, "ask")` 确保审批请求进入 waterfall，
-    再由插件优先级最高的处理器对自己拥有的会话返回 `rejected`。创建/fork 回复带
+    再由插件优先级最高的处理器立即主动返回 `rejected`，不等待人工响应或 `approval.humanTimeoutMs`。创建/fork 回复带
     `approvalPolicy: "ask"`。
   - `allow`/`deny` 在创建/fork 时写入会话策略，不改变非本插件创建的会话。之后切回 `inherit` 不会自动
     还原已经写入的会话层策略；如需恢复，请在 DSH 会话层手动调整。若显式干预模式下 approval 服务缺失或
