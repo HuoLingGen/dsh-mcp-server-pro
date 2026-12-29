@@ -137,13 +137,14 @@ OAuth 专项改动已通过当前本地全量验证，仍待提交；未执行�
 |---|---|
 | 初始 Git 状态 | 通过，干净 |
 | `pnpm typecheck`（修改前） | 通过 |
-| `pnpm test`（最新） | 通过：49 文件，895 passed，6 skipped |
+| `pnpm test`（最新） | 通过：49 文件，901 passed，6 skipped（共 907 项） |
 | `pnpm typecheck`（最新） | 通过 |
 | `git diff --check` | 通过 |
 | shell_start 审批回归 | 通过 |
 | `pnpm build` | 通过：服务端与客户端 bundle 完成 |
 | `node tools/check-docs.mjs` | 通过：源码静态工具定义与 35 配置键检查、中英文 README 对齐；该静态计数不代表运行时公开工具总数 |
-| OAuth 专项变更 Git 提交 | 尚未提交 |
+| OAuth 专项变更 Git 提交 | `58b5aae`（refresh retry 幂等与审计） |
+| 三态审批与动态工具清单修正提交 | `07f9237`（restore inherited approval policy and audit tool sources） |
 
 ## 10. 审批策略与插件自有 MCP 工具清单（追加）
 
@@ -176,7 +177,7 @@ OAuth 专项改动已通过当前本地全量验证，仍待提交；未执行�
 - 每条审批记录增加 `toolSource`。`plugin-mcp` 表示本插件生成并直接执行的 MCP 工具；`unknown` 表示旧调用方未提供来源。DSH Agent 的审批 waterfall 单独由 `approval.policy` 处理，不混入本插件直接执行的 MCP 工具队列。
 - DSH Agent 的 `approval/request` waterfall 由 `approval.policy` 全通过/全不通过策略处理，不会伪装成 `approval_list` 中的本插件直接执行请求。
 
-**审计结论不是“全部安全”或“全部完成”。** 当前可以确认一项策略覆盖缺口已修复并通过类型检查；仍需在不受子进程限制的环境执行测试，随后才能决定是否提交。其余发现已按“已证实风险 / 部署风险 / 待验证风险”区分。
+**审计结论不是“全部安全”或“全部完成”。** 本轮审批策略修正、工具来源报告与文档更新已通过完整类型检查、49 个测试文件（901 passed、6 skipped）、构建、文档一致性和 diff 检查，并已提交为 `07f9237`。真实 ChatGPT 多网页与用户实际部署实例日志仍未验证；其余发现按“已证实风险 / 部署风险 / 待验证风险”区分。
 
 ## 9. OAuth 多网页重新登录问题专项复核（追加：2026-12-29）
 
@@ -205,7 +206,7 @@ OAuth 专项改动已通过当前本地全量验证，仍待提交；未执行�
 
 - `pnpm typecheck`：通过（Node/服务端与客户端 TypeScript 目标）。
 - `pnpm exec vitest run tests/oauth.test.ts`：通过，25/25。
-- `pnpm test`：通过，49 个测试文件通过；895 项通过、6 项按既有标记跳过，共 901 项。
+- `pnpm test`：通过，49 个测试文件通过；901 项通过、6 项按既有标记跳过，共 907 项。
 - `pnpm build`：通过，服务端 `lib/index.js` 与客户端 `lib/client.js` 均完成构建。
 - `node tools/check-docs.mjs`：通过，56 项工具、35 项配置键与中英文 README 一致性检查通过。
 - `git diff --check`：通过。构建器输出第三方依赖声明文件提示（Cordis 相对 module declaration），未阻断构建。
