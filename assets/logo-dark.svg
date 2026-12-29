@@ -1,17 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">M Server Logo</title>
-  <desc id="desc">A geometric violet gradient M with a small server status icon.</desc>
+  <title id="title">Mcp Server Logo</title>
+  <desc id="desc">A geometric gradient M and server mark on a subtle circular background.</desc>
   <defs>
-    <linearGradient id="m" x1="72" y1="96" x2="432" y2="400" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#A78BFA"/>
-      <stop offset="1" stop-color="#DB2777"/>
+    <linearGradient id="main" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset=".52" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#5145CD"/>
     </linearGradient>
   </defs>
-  <path d="M82 378V145c0-22 18-40 40-40h36l98 124 98-124h36c22 0 40 18 40 40v233h-78V226l-96 120-96-120v152z" fill="url(#m)"/>
+  <circle cx="256" cy="256" r="256" fill="#FFFFFF" opacity=".075"/>
+  <path fill="url(#main)" d="M64 404V108Q64 76 96 76H139Q160 76 174 96L256 207 338 96Q352 76 373 76H416Q448 76 448 108V404Q448 436 416 436H386Q354 436 354 404V190L282 287Q272 301 256 301T230 287L158 190V404Q158 436 126 436H96Q64 436 64 404Z"/>
   <g transform="translate(326 326)">
-    <rect x="0" y="0" width="112" height="92" rx="17" fill="#111827" stroke="#DDD6FE" stroke-width="9"/>
-    <path d="M18 30h76M18 62h76" stroke="#DDD6FE" stroke-width="8" stroke-linecap="round"/>
-    <circle cx="28" cy="30" r="5" fill="#A78BFA"/>
-    <circle cx="28" cy="62" r="5" fill="#EC4899"/>
+    <circle cx="76" cy="76" r="76" fill="#FFFFFF" opacity=".96"/>
+    <circle cx="76" cy="76" r="68" fill="#2563EB" opacity=".09"/>
+    <g fill="none" stroke="#1746A2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="37" y="39" width="78" height="31" rx="8"/>
+      <rect x="37" y="82" width="78" height="31" rx="8"/>
+      <path d="M49 54h2M49 97h2"/>
+      <path d="M67 54h34M67 97h34" stroke-width="6"/>
+    </g>
   </g>
 </svg>
