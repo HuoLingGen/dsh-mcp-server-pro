@@ -66,7 +66,7 @@ Confirmed from current code and installed Cordis type declarations:
 - `recoverExternalResidue` can repair an open external turn when an Agent is created with source `resume` or `startup`: it records interrupted results for pending external calls and closes the still-open step/turn.
 - Cordis effect disposers may be asynchronous, and fiber unloading awaits them. 
 - `installTrace` now has an async disposer that closes and flushes completed external batches. Calls still pending during disposal are deliberately left for startup recovery rather than being given fabricated results.
-- Tracked batch closure now awaits `sessions.flush()` instead of firing it in the background, and both tool-result branches await that closure. This prevents a completed boundary from being removed from the shutdown-tracked map before its durability barrier has finished.
+- Tracked batch closure now awaits `sessions.flush()` instead of firing it in the background, and both tool-result branches await that closure. A closed batch remains in the shutdown-tracked map if the flush reports failure, allowing the disposer to retry the durability barrier before unloading.
 
 Important correction: **`session/end-seed` is not a shutdown marker**. The DSH runtime documentation states that only Session construction and fork-seed construction create it, and that it is not a liveness signal. Its presence or absence must not be used to infer whether the main process exited cleanly.
 
