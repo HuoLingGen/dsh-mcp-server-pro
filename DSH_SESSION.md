@@ -8,3 +8,9 @@
 - 创建日期：2026-12-29
 
 断线重连时优先使用当前会话 ID 调用 DSH MCP 的 session_status / session_messages。旧会话保留作故障追溯，不要继续向其中写入工具调用。
+
+## 2026-12-29 session-log lifecycle investigation
+- Root-cause report: `docs/research/2026-12-29-session-log-lifecycle-root-cause.md`.
+- Found strong evidence that stale approval inbox state introduced in `d8739da` causes one-tool-per-turn closure; inbox integration is now disabled pending end-to-end test conditions.
+- Added async trace disposal closure/flush; in-flight calls remain for startup recovery.
+- Shutdown behavior is not yet fully verified; Vitest remains unrun because prior elevated-permission request was declined.

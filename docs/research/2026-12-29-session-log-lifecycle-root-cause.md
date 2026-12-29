@@ -1,0 +1,84 @@
+# DSH session log lifecycle: 24-hour root-cause investigation
+
+Date: 2026-12-29
+Scope: only a small sample of session logs modified within the preceding 24 hours. No historical session log was changed in this investigation.
+
+## Executive findings
+
+Two separate failure patterns are visible and must not be conflated:
+
+1. **One-tool-per-turn fragmentation** was introduced by an inbox-pending-state change in commit `d8739da`. A stale approval-policy inbox item remains pending because it never becomes a `user/message`. The trace code then interprets that stale item as a queued next turn and closes the external batch after each tool result. This matches the observed change from long multi-tool turns to one-tool turns.
+2. **Open tail / missing turn closure** occurs in some long-batch sessions even when every tool call has a matching result. That is a lifecycle-finalization problem, not evidence of missing compressed bytes or sequence gaps. Some long batches close correctly, so batch length alone is not the cause. Process shutdown is plausible but not yet proven for the affected examples.
+
+## Recent session evidence
+
+| Session | Tool calls/results | Turn structure | Tail status |
+|---|---:|---|---|
+| `session-cdffe7be-c3ef-4364-9b42-0aa51577764d` | 12 / 12 | 1 turn containing 12 calls | Missing `step/end` and `turn/end` |
+| `session-cd497ced-ad2b-43e0-8160-8008ff96a505` | 48 / 48 | 1 turn containing 48 calls | Missing `step/end` and `turn/end` |
+| `session-68bd4f03-3952-4d38-afce-108dd72ad43b` | 91 / 91 | 1 turn containing 91 calls | Turn closed |
+| `session-a38b7981-7fa3-498f-89ea-a89327eed23d` | 137 / 137 | 2 turns containing 30 and 107 calls | Both turns closed |
+| `session-a3beb944-4464-44da-b1de-a11f1e2dc89b` | 177 / 177 | 156 turns; one 22-call batch, remaining calls mostly one per turn | All turns closed |
+| `session-ad97608b-530f-40de-b58b-1fb49cf97051` | 99 calls / 98 results at inspection | Sequential calls each received a separate turn; final turn was still active | Prior turns closed; final call was still in progress |
+
+The two long-batch sessions with missing tails have no sequence gaps and all recorded tool calls have results. The 91-call and 137-call examples demonstrate that long batches can close correctly.
+
+## Root cause: stale inbox state closes each batch
+
+Git history shows:
+
+- `b489c12` (2026-12-27) originally detected a newly appended `agent/inbox/spliced` event after the current batch began.
+- `d8739da` (2026-12-29 19:26 +0800) changed the logic to reconstruct a persistent `pendingInbox` set from the whole event history, clearing entries only on `user/message` or a qualifying empty splice. It then used `state.pendingInbox.size > 0` as the close condition.
+
+In the recent logs, seq 4 contains an approval-policy message with source `user-approval`. It has no matching `user/message` event. Therefore it remains in `pendingInbox`. Once the new logic is active, every completed external tool call sees that stale item and requests batch closure.
+
+The 22-call first batch in `session-a3beb...` is consistent with the pending-call guard: closure is requested, but the batch is not actually closed until all already-launched calls have returned. Later sequential calls are each closed separately.
+
+This is strong code-and-log correlation, not merely a timing guess.
+
+## Inbox status
+
+The user requested that inbox functionality be temporarily disabled because there is no end-to-end test environment. Current changes therefore:
+
+- Disable GPT Inbox steering activation in `src/index.ts`; retain the implementation file for later re-evaluation.
+- Gate inbox-based turn closure and the stale-inbox blocking guard behind `ENABLE_INBOX_BATCH_BOUNDARY = false`.
+- Remove inbox lifecycle listeners from active trace installation (disposer placeholders remain for cleanup symmetry).
+- Mark the three inbox-dependent trace integration tests as skipped with the reason that end-to-end test conditions are unavailable.
+
+Inbox queue behavior remains **untested and disabled**. Do not treat unit tests or static checks as live integration evidence.
+
+## Shutdown and tail handling
+
+Confirmed from current code and installed Cordis type declarations:
+
+- `recoverExternalResidue` can repair an open external turn when an Agent is created with source `resume` or `startup`: it records interrupted results for pending external calls and closes the still-open step/turn.
+- Cordis effect disposers may be asynchronous, and fiber unloading awaits them. 
+- `installTrace` now has an async disposer that closes and flushes completed external batches. Calls still pending during disposal are deliberately left for startup recovery rather than being given fabricated results.
+
+Important correction: **`session/end-seed` is not a shutdown marker**. The DSH runtime documentation states that only Session construction and fork-seed construction create it, and that it is not a liveness signal. Its presence or absence must not be used to infer whether the main process exited cleanly.
+
+Windows Application Error records in the last 24 hours contained no matching DeepSeek Harness crash record. This does not rule out a normal quit, forced termination, power loss, or a crash without a matching event. DSH application logs were not found in the searched data-root log locations. Therefore the exact shutdown cause for the two open-tail examples remains unproven.
+
+## Current code changes
+
+- `src/index.ts`: GPT Inbox steering is not installed.
+- `src/mcp/trace.js`: inbox-driven boundary and guard logic is disabled; async disposal flushes idle open batches.
+- `tests/trace.test.ts`: three inbox-dependent integration tests are skipped.
+
+## Validation status
+
+- `node --check src/mcp/trace.js`: passed.
+- `pnpm typecheck`: passed.
+- `pnpm build`: passed; existing non-blocking warnings remain for the missing README overview marker `logo-light.png` and Cordis relative module declarations.
+- `node tools/check-docs.mjs`: passed.
+- `git diff --check`: passed.
+- Vitest was **not run**. The prior request for elevated test permissions was explicitly declined; that decision has not been bypassed. These are static checks only, not runtime proof.
+- No user session log or registry file was modified.
+
+## Next investigation steps
+
+1. Run static typecheck/build only; do not run Vitest without renewed authorization.
+2. Review the async disposal implementation and commit the source plus this report.
+3. Verify after the next normal DSH/plugin restart that multiple sequential MCP tool calls remain in a shared external batch instead of closing one by one. This requires live observation; do not claim it is verified before observing a new session.
+4. Separately verify graceful DSH shutdown invokes Cordis plugin disposal. A hard process kill cannot run async cleanup; startup recovery remains the fallback.
+5. Revisit old open-tail records only after the preventive path is validated, and preserve backups before any repair.

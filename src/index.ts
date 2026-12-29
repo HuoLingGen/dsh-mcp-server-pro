@@ -23,7 +23,6 @@ import { EventFeeds } from './mcp/feeds.js'
 import { ApprovalBroker } from './mcp/approvals.js'
 import { installTrace } from './mcp/trace.js'
 import { GptEvents, gptEventsPrincipal } from './mcp/events.js'
-import { installGptSteering } from './mcp/gpt-steering.js'
 import type { ConnectionInfo, ToolDeps } from './mcp/tools.js'
 import { installSettingsPagePolicy } from './settings.js'
 import { EVENTS_TEST_ROUTE, STATUS_ROUTE, type EndpointStatus } from './status.js'
@@ -298,13 +297,10 @@ export function apply(ctx: Context, config: unknown): void {
   // first request can subscribe; disposal is tied to the plugin's own fiber.
   const feeds = new EventFeeds({ ctx, driver, pushes, log, getConfig })
   ctx.effect(() => {
-    // Observe Agent lifecycle events across all DSH sessions without reaching
-    // outside this plugin's scope; installGptSteering opts into Cordis global
-    // event delivery while keeping listener cleanup tied to this fiber.
-    const stopGptSteering = installGptSteering(ctx, gptEvents, {
-      onError: (message, error) => log.warn('[dsh-mcp-server-pro] %s: %s', message, error instanceof Error ? error.message : String(error)),
-      onQueued: (messageId) => log.info('[dsh-mcp-server-pro] DSH message %s queued in the GPT inbox until a client subscribes', messageId),
-    })
+    // TEMPORARILY DISABLED: GPT Inbox steering has no reliable test conditions.
+    // Keep the implementation in src/mcp/gpt-steering.ts for later re-evaluation,
+    // but do not route DSH UI inbox messages into GPT until delivery/claim/retry
+    // and shutdown behavior can be exercised end-to-end.
     let stopGptEvents: (() => void) | undefined
     let cancelled = false
     void oauth.prepare().then(() => {
@@ -316,7 +312,6 @@ export function apply(ctx: Context, config: unknown): void {
     const stopFeeds = feeds.start()
     return () => {
       cancelled = true
-      stopGptSteering()
       stopGptEvents?.()
       stopFeeds()
       feeds.dispose()

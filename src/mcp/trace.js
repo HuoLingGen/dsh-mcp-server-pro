@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { serviceOf } from '../dsh/types.js'
 
 const TRACE_MESSAGE_TOOL = 'session_add_text_message'
+// TEMPORARILY DISABLED: DSH inbox queue lifecycle has no reliable test conditions.
+// A stale approval/inbox item can otherwise make every external tool result close
+// the current batch, fragmenting one conversation into many one-tool turns.
+const ENABLE_INBOX_BATCH_BOUNDARY = false
 const isTraceMessageTool = (name) => name === TRACE_MESSAGE_TOOL || name === `local@${TRACE_MESSAGE_TOOL}`
 // NPM and local-directory installs can resolve this module under different
 // URLs in the same DSH process. Module-local queues then fail to serialize
@@ -210,6 +214,37 @@ function closeTrackedExternalBatch(ctx, record, reason = { kind: 'completed' }) 
   } catch (error) {
     ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] could not close external batch for Session %s: %s', record.session.id, String(error))
     return false
+  }
+}
+
+async function closeIdleExternalBatchesOnDispose(ctx) {
+  for (const record of [...externalBatches.values()]) {
+    try {
+      await withSessionTraceQueue(record.session, async () => {
+        if (record.closed) return
+        // Do not fabricate results for calls that may still be running. Startup
+        // recovery will mark those calls interrupted after the process restarts.
+        if (record.pending.size > 0) {
+          ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] Session %s has %d pending external call(s) at disposal; leaving them for startup recovery', record.session.id, record.pending.size)
+          return
+        }
+
+        const state = await currentBatch(ctx, record.session)
+        if (state.turn !== record.batch.turn || !state.external) {
+          if (externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
+          return
+        }
+
+        // Close only the lifecycle state that is still open. This avoids a
+        // duplicate step/end if DSH already closed the step during shutdown.
+        record.session.append(closeBatch({ turn: state.turn, step: state.step }, { kind: 'completed' }))
+        record.closed = true
+        if (externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
+        await flushSession(ctx, record.session)
+      })
+    } catch (error) {
+      ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] graceful external batch closure failed for Session %s: %s', record.session.id, String(error))
+    }
   }
 }
 
@@ -554,7 +589,7 @@ function makeTraceMessageTool(ctx, getConfig) {
           await recoverExternalResidue(ctx, session, state)
           state = await currentBatch(ctx, session, signal)
         }
-        if (state.turn === null && (state.pendingInbox.size > 0 || (inboxMessagesOf(session.id)?.size ?? 0) > 0)) {
+        if (ENABLE_INBOX_BATCH_BOUNDARY && state.turn === null && (state.pendingInbox.size > 0 || (inboxMessagesOf(session.id)?.size ?? 0) > 0)) {
           throw new Error('Cannot open an external trace turn while the DSH Agent has queued inbox messages; wait until it consumes or discards them.')
         }
         signal.throwIfAborted()
@@ -654,7 +689,7 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
         // tool result. Read again after persisting the result, while still
         // inside runMaintenance, so the Agent Loop cannot start its queued turn
         // until this external batch has been closed.
-        if (await hasQueuedNextTurn(ctx, session, batch)) {
+        if (ENABLE_INBOX_BATCH_BOUNDARY && await hasQueuedNextTurn(ctx, session, batch)) {
           batch.record.closeRequested = true
         }
         batch.record.pending.delete(exec.callId)
@@ -711,15 +746,12 @@ export function installTrace(ctx, getConfig) {
 
   let disposeTool
   let disposeHook
-  const disposeInboxArrival = ctx.on('agent/inbox/inserted', ({ agent, message }) => {
-    noteInboxArrival(ctx, agent, message)
-  }, { global: true })
-  const disposeInboxClaimed = ctx.on('agent/inbox/claimed', ({ agent, message }) => {
-    forgetInboxMessage(agent?.id, message?.id)
-  }, { global: true })
-  const disposeInboxDiscarded = ctx.on('agent/inbox/discarded', ({ agent, message }) => {
-    forgetInboxMessage(agent?.id, message?.id)
-  }, { global: true })
+  // TEMPORARILY DISABLED: inbox event listeners are untested and must not
+  // participate in external turn boundaries until the DSH event contract is
+  // covered by an end-to-end test environment.
+  const disposeInboxArrival = () => {}
+  const disposeInboxClaimed = () => {}
+  const disposeInboxDiscarded = () => {}
   const disposeResumeRecovery = ctx.on('agent/created', async ({ agent, source }) => {
     if (!['resume', 'startup'].includes(source) || !agent?.session || typeof agent.runMaintenance !== 'function') return
     try {
@@ -770,7 +802,7 @@ export function installTrace(ctx, getConfig) {
 
   reconcile()
   const disposeConfigWatch = ctx.on('loader/volatile-update', reconcile)
-  return () => {
+  return async () => {
     disposeConfigWatch()
     disposeInboxArrival()
     disposeInboxClaimed()
@@ -778,5 +810,8 @@ export function installTrace(ctx, getConfig) {
     disposeHook?.()
     disposeTool?.()
     disposeResumeRecovery()
+    // Cordis awaits async effect disposers. Flush completed batches before the
+    // plugin unloads; in-flight calls are left for startup recovery.
+    await closeIdleExternalBatchesOnDispose(ctx)
   }
 }
