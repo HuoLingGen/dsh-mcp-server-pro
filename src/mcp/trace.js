@@ -200,7 +200,11 @@ function closeBatch(batch, reason = { kind: 'completed' }) {
 }
 
 async function closeTrackedExternalBatch(ctx, record, reason = { kind: 'completed' }) {
-  if (record.closed) return false
+  if (record.closed) {
+    const flushed = await flushSession(ctx, record.session)
+    if (flushed && externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
+    return flushed
+  }
   if (record.pending.size > 0) {
     record.closeRequested = true
     return false
@@ -208,9 +212,9 @@ async function closeTrackedExternalBatch(ctx, record, reason = { kind: 'complete
   try {
     record.session.append(closeBatch(record.batch, reason))
     record.closed = true
-    if (externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
-    await flushSession(ctx, record.session)
-    return true
+    const flushed = await flushSession(ctx, record.session)
+    if (flushed && externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
+    return flushed
   } catch (error) {
     ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] could not close external batch for Session %s: %s', record.session.id, String(error))
     return false
@@ -221,7 +225,11 @@ async function closeIdleExternalBatchesOnDispose(ctx) {
   for (const record of [...externalBatches.values()]) {
     try {
       await withSessionTraceQueue(record.session, async () => {
-        if (record.closed) return
+        if (record.closed) {
+          const flushed = await flushSession(ctx, record.session)
+          if (flushed && externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
+          return
+        }
         // Do not fabricate results for calls that may still be running. Startup
         // recovery will mark those calls interrupted after the process restarts.
         if (record.pending.size > 0) {
@@ -239,8 +247,8 @@ async function closeIdleExternalBatchesOnDispose(ctx) {
         // duplicate step/end if DSH already closed the step during shutdown.
         record.session.append(closeBatch({ turn: state.turn, step: state.step }, { kind: 'completed' }))
         record.closed = true
-        if (externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
-        await flushSession(ctx, record.session)
+        const flushed = await flushSession(ctx, record.session)
+        if (flushed && externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
       })
     } catch (error) {
       ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] graceful external batch closure failed for Session %s: %s', record.session.id, String(error))
