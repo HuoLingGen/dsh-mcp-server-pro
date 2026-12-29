@@ -575,11 +575,12 @@ describe('MCP Streamable HTTP endpoint', () => {
     guarded.approval.humanTimeoutMs = 30_000
     const started: string[] = []
     const endpoint = await boot(stubDriver({
+      describeCapabilities: () => ({ sessionController: true, shell: true, sessionFork: false, sessionRename: false, approval: false }),
       startShellJob: async ({ command }) => {
         started.push(command)
         return { jobId: 'shell-guarded-1', command, status: 'running', startedAt: 0, exitCode: null, signal: null, pendingBytes: 0 }
       },
-    }), guarded, { approvals: broker })
+    }), { ...guarded, tools: { ...guarded.tools, shell: true } }, { approvals: broker })
     try {
       const call = callTool(endpoint.url, 'shell_start', { command: 'write-something' })
       await new Promise((resolve) => setTimeout(resolve, 100))

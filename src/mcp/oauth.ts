@@ -67,6 +67,10 @@ interface ConsumedRefreshToken {
   readonly grantId: string
   readonly resource: string
   readonly expiresAt: number
+  /** Short idempotency window for simultaneous/retried refresh requests. */
+  readonly retryUntil?: number
+  readonly replacementAccessToken?: string
+  readonly replacementRefreshToken?: string
   /** The pre-grantId token store used a client-wide owner; retire it on migration/replay. */
   readonly legacyClientId?: boolean
 }
@@ -253,6 +257,26 @@ function errorPage(message: string): string {
 
 export type CimdClientResolver = (clientId: string) => Promise<OAuthClient>
 
+/** Safe, structured OAuth lifecycle evidence. Never contains bearer credentials. */
+export interface OAuthAuditEvent {
+  readonly event: string
+  readonly timestamp: string
+  readonly requestId?: string
+  readonly grantType?: string
+  readonly outcome?: string
+  readonly reason?: string
+  readonly clientId?: string
+  readonly grantFingerprint?: string
+  readonly resource?: string
+  readonly presentedRefreshFingerprint?: string
+  readonly issuedAccessFingerprint?: string
+  readonly issuedRefreshFingerprint?: string
+  readonly accessExpiresAt?: string
+  readonly refreshExpiresAt?: string
+  readonly remoteAddress?: string
+  readonly userAgent?: string
+}
+
 interface CimdCacheEntry {
   readonly client?: OAuthClient
   readonly error?: string
@@ -265,6 +289,7 @@ const CIMD_CACHE_TTL_MS = 60 * 60_000
 const CIMD_NEGATIVE_CACHE_TTL_MS = 60_000
 const MAX_CIMD_CACHE_ENTRIES = 4_096
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000
+const REFRESH_RETRY_GRACE_MS = 10_000
 const MAX_REFRESH_TOKENS = 2_000
 // Keep every live consumed-token fingerprint; silently evicting one would
 // disable replay detection for a still-valid authorization grant.
@@ -553,6 +578,8 @@ export function createOAuthServer(input: {
   /** Override the DSH_HOME token registry path in tests or embedded hosts. */
   readonly tokenStorePath?: string
   readonly onPersistenceError?: (error: unknown) => void
+  /** Structured lifecycle evidence; implementations must never log token values. */
+  readonly onAuditEvent?: (event: OAuthAuditEvent) => void
   /** Called after a grant revocation is durably persisted. */
   readonly onGrantRevoked?: (principal: string) => Promise<void> | void
   /** Override CIMD resolution in tests or embedded hosts. */
@@ -583,6 +610,10 @@ export function createOAuthServer(input: {
   }
   let tokensReady: Promise<void> | undefined
   let tokensNeedPersistence = false
+  const audit = (event: Omit<OAuthAuditEvent, 'timestamp'>): void => {
+    try { input.onAuditEvent?.({ ...event, timestamp: new Date().toISOString() }) } catch { /* diagnostics must not break OAuth */ }
+  }
+  const auditFingerprint = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, 20)
 
   const clientsReady = (async (): Promise<void> => {
     try {
@@ -702,12 +733,24 @@ export function createOAuthServer(input: {
               || (token.legacyClientId !== undefined && typeof token.legacyClientId !== 'boolean')) {
               throw new Error('OAuth token registry has an invalid consumed refresh token record')
             }
+            const hasRetryState = token.retryUntil !== undefined || token.replacementAccessToken !== undefined
+              || token.replacementRefreshToken !== undefined
+            if (hasRetryState && (typeof token.retryUntil !== 'number' || !Number.isFinite(token.retryUntil)
+              || typeof token.replacementAccessToken !== 'string' || !/^[A-Za-z0-9_-]{40,}$/.test(token.replacementAccessToken)
+              || typeof token.replacementRefreshToken !== 'string' || !/^[A-Za-z0-9_-]{40,}$/.test(token.replacementRefreshToken))) {
+              throw new Error('OAuth token registry has an invalid consumed refresh retry record')
+            }
             if (token.expiresAt > Date.now()) {
               consumedRefreshTokens.set(entry[0], {
                 clientId: token.clientId,
                 grantId: token.grantId,
                 resource: token.resource,
                 expiresAt: token.expiresAt,
+                ...(hasRetryState ? {
+                  retryUntil: token.retryUntil as number,
+                  replacementAccessToken: token.replacementAccessToken as string,
+                  replacementRefreshToken: token.replacementRefreshToken as string,
+                } : {}),
                 ...(token.legacyClientId === true ? { legacyClientId: true } : {}),
               })
             }
@@ -840,7 +883,7 @@ export function createOAuthServer(input: {
     }
   }
 
-  const revokeGrantId = async (grantId: string, details: { clientId: string; resource: string; expiresAt: number; legacyClientId?: boolean }): Promise<boolean> => {
+  const revokeGrantId = async (grantId: string, details: { clientId: string; resource: string; expiresAt: number; legacyClientId?: boolean; reason?: string }): Promise<boolean> => {
     const now = Date.now()
     if (revokedGrants.has(grantId)) {
       try {
@@ -888,6 +931,14 @@ export function createOAuthServer(input: {
       input.onPersistenceError?.(error)
       return false
     }
+    audit({
+      event: 'grant_revoked',
+      outcome: 'success',
+      reason: details.reason ?? 'explicit_revocation',
+      clientId: details.clientId,
+      grantFingerprint: auditFingerprint(grantId),
+      resource: details.resource,
+    })
     try { await input.onGrantRevoked?.(oauthGrantPrincipal(grantId)) } catch (error) {
       input.onPersistenceError?.(error)
       return false
@@ -1009,7 +1060,19 @@ export function createOAuthServer(input: {
     for (const [key, value] of codes) if (value.expiresAt <= now) codes.delete(key)
     for (const [key, value] of accessTokens) if (value.expiresAt <= now) accessTokens.delete(key)
     for (const [key, value] of refreshTokens) if (value.expiresAt <= now) refreshTokens.delete(key)
-    for (const [key, value] of consumedRefreshTokens) if (value.expiresAt <= now) consumedRefreshTokens.delete(key)
+    for (const [key, value] of consumedRefreshTokens) {
+      if (value.expiresAt <= now) {
+        consumedRefreshTokens.delete(key)
+      } else if (value.retryUntil !== undefined && value.retryUntil <= now) {
+        consumedRefreshTokens.set(key, {
+          clientId: value.clientId,
+          grantId: value.grantId,
+          resource: value.resource,
+          expiresAt: value.expiresAt,
+          ...(value.legacyClientId === true ? { legacyClientId: true } : {}),
+        })
+      }
+    }
     for (const [key, value] of revokedGrants) if (value.expiresAt <= now) revokedGrants.delete(key)
     for (const [key, value] of loginFailures) {
       if (now - value.startedAt >= LOGIN_WINDOW_MS) loginFailures.delete(key)
@@ -1230,31 +1293,64 @@ export function createOAuthServer(input: {
     const clientId = form.get('client_id') ?? ''
     const client = await resolveClient(clientId)
     if (client === undefined) return json(response, 400, { error: 'invalid_client' })
+    const requestId = randomId(12)
+    const requestContext = {
+      requestId,
+      grantType,
+      clientId,
+      resource,
+      remoteAddress: request.socket.remoteAddress ?? 'unknown',
+      userAgent: (request.headers['user-agent'] ?? '').slice(0, 160),
+    }
+    const presentedRefreshToken = grantType === 'refresh_token' ? form.get('refresh_token') ?? '' : ''
+    audit({
+      event: 'token_request',
+      ...requestContext,
+      outcome: 'received',
+      ...(grantType === 'refresh_token' ? { presentedRefreshFingerprint: auditFingerprint(presentedRefreshToken) } : {}),
+    })
 
     return withTokenMutation(async () => {
     if (grantType === 'refresh_token') {
-      const presentedRefreshToken = form.get('refresh_token') ?? ''
       const now = Date.now()
       cleanup(now)
       const fingerprint = refreshTokenFingerprint(presentedRefreshToken)
       const saved = refreshTokens.get(presentedRefreshToken)
       if (!client.grantTypes.includes('refresh_token') || form.get('resource') !== resource) {
+        audit({ event: 'refresh_token_rejected', ...requestContext, outcome: 'rejected', reason: 'client_not_allowed_or_resource_mismatch', presentedRefreshFingerprint: auditFingerprint(presentedRefreshToken) })
         return json(response, 400, { error: 'invalid_grant' })
       }
       if (saved === undefined) {
         const consumed = consumedRefreshTokens.get(fingerprint)
         if (consumed !== undefined && consumed.expiresAt > now
           && consumed.clientId === clientId && consumed.resource === resource) {
-          const revoked = await revokeGrantId(consumed.grantId, consumed)
+          const replacementAccess = consumed.replacementAccessToken === undefined ? undefined : accessTokens.get(consumed.replacementAccessToken)
+          const replacementRefresh = consumed.replacementRefreshToken === undefined ? undefined : refreshTokens.get(consumed.replacementRefreshToken)
+          if (consumed.retryUntil !== undefined && consumed.retryUntil > now
+            && replacementAccess !== undefined && replacementAccess.expiresAt > now
+            && replacementRefresh !== undefined && replacementRefresh.expiresAt > now) {
+            audit({ event: 'refresh_token_retry_reused', ...requestContext, outcome: 'idempotent_success', reason: 'within_concurrent_refresh_grace', presentedRefreshFingerprint: auditFingerprint(presentedRefreshToken), grantFingerprint: auditFingerprint(consumed.grantId), issuedAccessFingerprint: auditFingerprint(consumed.replacementAccessToken!), issuedRefreshFingerprint: auditFingerprint(consumed.replacementRefreshToken!) })
+            return json(response, 200, {
+              access_token: consumed.replacementAccessToken,
+              token_type: 'Bearer',
+              expires_in: Math.max(0, Math.floor((replacementAccess.expiresAt - now) / 1_000)),
+              refresh_token: consumed.replacementRefreshToken,
+            })
+          }
+          audit({ event: 'refresh_token_replay_detected', ...requestContext, outcome: 'replay', reason: 'presented_token_already_consumed', presentedRefreshFingerprint: auditFingerprint(presentedRefreshToken), grantFingerprint: auditFingerprint(consumed.grantId) })
+          const revoked = await revokeGrantId(consumed.grantId, { ...consumed, reason: 'refresh_token_reuse' })
           return json(response, revoked ? 400 : 503, { error: revoked ? 'invalid_grant' : 'temporarily_unavailable' })
         }
+        audit({ event: 'refresh_token_rejected', ...requestContext, outcome: 'rejected', reason: 'unknown_or_expired_token', presentedRefreshFingerprint: auditFingerprint(presentedRefreshToken) })
         return json(response, 400, { error: 'invalid_grant' })
       }
       if (saved.expiresAt <= now || saved.clientId !== clientId || saved.resource !== resource
         || (saved.grantId !== undefined && revokedGrants.has(saved.grantId))) {
+        audit({ event: 'refresh_token_rejected', ...requestContext, outcome: 'rejected', reason: 'expired_client_resource_or_revoked_grant', presentedRefreshFingerprint: auditFingerprint(presentedRefreshToken), ...(saved.grantId === undefined ? {} : { grantFingerprint: auditFingerprint(saved.grantId) }) })
         return json(response, 400, { error: 'invalid_grant' })
       }
       if (consumedRefreshTokens.size >= MAX_CONSUMED_REFRESH_TOKENS && !consumedRefreshTokens.has(fingerprint)) {
+        audit({ event: 'refresh_token_rejected', ...requestContext, outcome: 'temporarily_unavailable', reason: 'consumed_token_capacity_reached', presentedRefreshFingerprint: auditFingerprint(presentedRefreshToken) })
         return json(response, 503, { error: 'temporarily_unavailable' })
       }
       refreshTokens.delete(presentedRefreshToken)
@@ -1305,6 +1401,9 @@ export function createOAuthServer(input: {
         grantId,
         resource,
         expiresAt: refreshExpiresAt,
+        retryUntil: now + REFRESH_RETRY_GRACE_MS,
+        replacementAccessToken: accessToken,
+        replacementRefreshToken: nextRefreshToken,
         ...(legacyClientId ? { legacyClientId: true } : {}),
       })
       accessTokens.set(accessToken, {
@@ -1340,11 +1439,24 @@ export function createOAuthServer(input: {
         for (const [token, entry] of legacyAccessTokens) accessTokens.set(token, entry)
         for (const [token, entry] of legacyRefreshTokens) refreshTokens.set(token, entry)
         input.onPersistenceError?.(error)
+        audit({ event: 'token_store_write_failed', ...requestContext, outcome: 'failed', reason: 'refresh_token_rotation' })
+        audit({ event: 'refresh_token_rotation', ...requestContext, outcome: 'persistence_failed', reason: 'token_store_write_failed', presentedRefreshFingerprint: auditFingerprint(presentedRefreshToken), grantFingerprint: auditFingerprint(grantId) })
         return json(response, 503, { error: 'temporarily_unavailable' })
       }
       if (legacyClientId) {
         try { await input.onGrantRevoked?.(oauthLegacyPrincipal(clientId)) } catch (error) { input.onPersistenceError?.(error) }
       }
+      audit({
+        event: 'refresh_token_rotation',
+        ...requestContext,
+        outcome: 'success',
+        presentedRefreshFingerprint: auditFingerprint(presentedRefreshToken),
+        grantFingerprint: auditFingerprint(grantId),
+        issuedAccessFingerprint: auditFingerprint(accessToken),
+        issuedRefreshFingerprint: auditFingerprint(nextRefreshToken),
+        accessExpiresAt: new Date(now + ACCESS_TOKEN_TTL_MS).toISOString(),
+        refreshExpiresAt: new Date(refreshExpiresAt).toISOString(),
+      })
       return json(response, 200, {
         access_token: accessToken,
         token_type: 'Bearer',
@@ -1397,8 +1509,20 @@ export function createOAuthServer(input: {
       accessTokens.delete(accessToken)
       if (tokenResponse.refresh_token !== undefined) refreshTokens.delete(tokenResponse.refresh_token as string)
       input.onPersistenceError?.(error)
+      audit({ event: 'token_store_write_failed', ...requestContext, outcome: 'failed', reason: 'authorization_code_exchange' })
+      audit({ event: 'authorization_code_exchange', ...requestContext, outcome: 'persistence_failed', reason: 'token_store_write_failed' })
       return json(response, 503, { error: 'temporarily_unavailable' })
     }
+    audit({
+      event: 'authorization_code_exchange',
+      ...requestContext,
+      outcome: 'success',
+      grantFingerprint: auditFingerprint(grantId),
+      issuedAccessFingerprint: auditFingerprint(accessToken),
+      ...(typeof tokenResponse.refresh_token === 'string' ? { issuedRefreshFingerprint: auditFingerprint(tokenResponse.refresh_token) } : {}),
+      accessExpiresAt: new Date(now + ACCESS_TOKEN_TTL_MS).toISOString(),
+      ...(typeof tokenResponse.refresh_token === 'string' ? { refreshExpiresAt: new Date(now + REFRESH_TOKEN_TTL_MS).toISOString() } : {}),
+    })
     json(response, 200, tokenResponse)
     })
   }

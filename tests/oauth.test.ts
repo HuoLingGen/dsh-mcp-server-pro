@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { defaultConfig } from '../src/defaults.js'
-import { createOAuthServer, isPublicCimdAddress, shouldUseCimdProxy, validateCimdClientDocument } from '../src/mcp/oauth.js'
+import { createOAuthServer, isPublicCimdAddress, shouldUseCimdProxy, validateCimdClientDocument, type OAuthAuditEvent } from '../src/mcp/oauth.js'
 
 const servers: Server[] = []
 const storeDirectories: string[] = []
@@ -17,6 +17,7 @@ async function startOAuth(
   resolveCimdClient?: NonNullable<Parameters<typeof createOAuthServer>[0]['resolveCimdClient']>,
   issuerOverride?: string,
   onGrantRevoked?: NonNullable<Parameters<typeof createOAuthServer>[0]['onGrantRevoked']>,
+  onAuditEvent?: (event: OAuthAuditEvent) => void,
 ): Promise<{
   issuer: string
   resource: string
@@ -36,6 +37,7 @@ async function startOAuth(
     tokenStorePath: join(dirname(registryPath), 'oauth-tokens.json'),
     resolveCimdClient,
     onGrantRevoked,
+    onAuditEvent,
   })
   const server = createServer((request, response) => {
     void oauth.handle(request, response).then((handled) => {
@@ -344,7 +346,10 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(running.oauth.validateAccessToken(original.access_token)).toBe(true)
       expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(true)
 
+      const realNow = Date.now
+      Date.now = () => realNow() + 11_000
       const replay = await refresh(original.refresh_token)
+      Date.now = realNow
       expect(replay.status).toBe(400)
       expect(await replay.json()).toMatchObject({ error: 'invalid_grant' })
 
@@ -367,6 +372,56 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(persisted.consumedRefreshTokens).toHaveLength(1)
       expect(persisted.revokedGrants).toHaveLength(1)
       expect(JSON.stringify(persisted)).not.toContain(original.refresh_token)
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('deduplicates concurrent refreshes and records token lifecycle evidence', async () => {
+    const auditEvents: OAuthAuditEvent[] = []
+    const running = await startOAuth(undefined, undefined, undefined, undefined, (event) => auditEvents.push(event))
+    try {
+      const redirectUri = 'http://127.0.0.1:43210/callback'
+      const clientId = await registerClient(running.issuer, redirectUri, ['authorization_code', 'refresh_token'])
+      const verifier = randomBytes(32).toString('base64url')
+      const authorization = await authorize({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, verifier })
+      const issuedResponse = await exchange({ issuer: running.issuer, resource: running.resource, clientId, redirectUri, code: authorization.code, verifier })
+      expect(issuedResponse.status).toBe(200)
+      const original = await issuedResponse.json() as { access_token: string; refresh_token: string }
+      const refresh = () => fetch(`${running.issuer}/oauth/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientId,
+          refresh_token: original.refresh_token,
+          resource: running.resource,
+        }),
+      })
+
+      // Two browser tabs can wake at the same time with the same persisted
+      // refresh token. This is a benign duplicate, not proof of token theft.
+      const [firstResponse, secondResponse] = await Promise.all([refresh(), refresh()])
+      expect(firstResponse.status).toBe(200)
+      expect(secondResponse.status).toBe(200)
+      const first = await firstResponse.json() as { access_token: string; refresh_token: string }
+      const second = await secondResponse.json() as { access_token: string; refresh_token: string }
+      expect(second.access_token).toBe(first.access_token)
+      expect(second.refresh_token).toBe(first.refresh_token)
+      expect(running.oauth.validateAccessToken(first.access_token)).toBe(true)
+      expect(running.oauth.isAccessTokenPrincipalActive(running.oauth.getAccessTokenPrincipal(first.access_token)!)).toBe(true)
+      expect(auditEvents.map((event) => event.event)).toEqual(expect.arrayContaining([
+        'authorization_code_exchange', 'token_request', 'refresh_token_rotation', 'refresh_token_retry_reused',
+      ]))
+      const issuedEvent = auditEvents.find((event) => event.event === 'authorization_code_exchange' && event.outcome === 'success')!
+      const rotated = auditEvents.find((event) => event.event === 'refresh_token_rotation' && event.outcome === 'success')!
+      expect(issuedEvent.issuedAccessFingerprint).toBeTruthy()
+      expect(issuedEvent.issuedRefreshFingerprint).toBeTruthy()
+      expect(rotated.presentedRefreshFingerprint).toBeTruthy()
+      expect(rotated.issuedAccessFingerprint).toBeTruthy()
+      expect(rotated.issuedRefreshFingerprint).toBeTruthy()
+      expect(JSON.stringify(auditEvents)).not.toContain(original.access_token)
+      expect(JSON.stringify(auditEvents)).not.toContain(original.refresh_token)
     } finally {
       await running.close()
     }
@@ -406,7 +461,10 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(persisted.consumedRefreshTokens.find(([fingerprint]) => fingerprint === originalFingerprint)?.[1].expiresAt).toBe(currentExpiry)
       expect(persisted.consumedRefreshTokens.find(([fingerprint]) => fingerprint === firstFingerprint)?.[1].expiresAt).toBe(currentExpiry)
 
+      const realNow = Date.now
+      Date.now = () => realNow() + 11_000
       const replay = await refresh(original.refresh_token)
+      Date.now = realNow
       expect(replay.status).toBe(400)
       expect(running.oauth.validateAccessToken(second.access_token)).toBe(false)
     } finally {
@@ -467,7 +525,7 @@ describe('optional MCP OAuth 2.1 server', () => {
     }
   })
 
-  it('serializes concurrent refresh attempts and revokes the family after a replay race', async () => {
+  it('preserves the grant after two concurrent refresh attempts use the same token', async () => {
     const running = await startOAuth()
     try {
       const redirectUri = 'http://127.0.0.1:43210/callback'
@@ -485,12 +543,14 @@ describe('optional MCP OAuth 2.1 server', () => {
       })
 
       const responses = await Promise.all([refresh(), refresh()])
-      expect(responses.map((response) => response.status).sort()).toEqual([200, 400])
-      const successful = responses.find((response) => response.status === 200)!
-      const rotated = await successful.json() as { access_token: string; refresh_token: string }
-      expect(running.oauth.validateAccessToken(original.access_token)).toBe(false)
-      expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(false)
-      expect(running.oauth.isAccessTokenPrincipalActive(principal)).toBe(false)
+      expect(responses.map((response) => response.status)).toEqual([200, 200])
+      const rotated = await responses[0]!.json() as { access_token: string; refresh_token: string }
+      const duplicate = await responses[1]!.json() as { access_token: string; refresh_token: string }
+      expect(duplicate.access_token).toBe(rotated.access_token)
+      expect(duplicate.refresh_token).toBe(rotated.refresh_token)
+      expect(running.oauth.validateAccessToken(original.access_token)).toBe(true)
+      expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(true)
+      expect(running.oauth.isAccessTokenPrincipalActive(principal)).toBe(true)
     } finally {
       await running.close()
     }
@@ -526,10 +586,12 @@ describe('optional MCP OAuth 2.1 server', () => {
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: original.refresh_token, resource: restarted.resource }),
       })
-      expect(replay.status).toBe(400)
-      expect(restarted.oauth.validateAccessToken(original.access_token)).toBe(false)
-      expect(restarted.oauth.validateAccessToken(rotated.access_token)).toBe(false)
-      expect(restarted.oauth.isAccessTokenPrincipalActive(principal)).toBe(false)
+      expect(replay.status).toBe(200)
+      const replayed = await replay.json() as { access_token: string }
+      expect(replayed.access_token).toBe(rotated.access_token)
+      expect(restarted.oauth.validateAccessToken(original.access_token)).toBe(true)
+      expect(restarted.oauth.validateAccessToken(rotated.access_token)).toBe(true)
+      expect(restarted.oauth.isAccessTokenPrincipalActive(principal)).toBe(true)
     } finally {
       await restarted.close()
     }
@@ -629,9 +691,11 @@ describe('optional MCP OAuth 2.1 server', () => {
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: legacyRefreshToken, resource }),
       })
-      expect(replay.status).toBe(400)
-      expect(restarted.oauth.validateAccessToken(rotated.access_token)).toBe(false)
-      expect(restarted.oauth.isAccessTokenPrincipalActive(principal)).toBe(false)
+      expect(replay.status).toBe(200)
+      const replayed = await replay.json() as { access_token: string }
+      expect(replayed.access_token).toBe(rotated.access_token)
+      expect(restarted.oauth.validateAccessToken(rotated.access_token)).toBe(true)
+      expect(restarted.oauth.isAccessTokenPrincipalActive(principal)).toBe(true)
     } finally {
       await restarted.close()
     }
@@ -1097,6 +1161,8 @@ describe('optional MCP OAuth 2.1 server', () => {
       expect(rotated.refresh_token).not.toBe(token.refresh_token)
       expect(running.oauth.validateAccessToken(rotated.access_token)).toBe(true)
 
+      const realNow = Date.now
+      Date.now = () => realNow() + 11_000
       const replay = await fetch(`${running.issuer}/oauth/token`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -1107,6 +1173,7 @@ describe('optional MCP OAuth 2.1 server', () => {
           resource: running.resource,
         }),
       })
+      Date.now = realNow
       expect(replay.status).toBe(400)
       expect(await replay.json()).toMatchObject({ error: 'invalid_grant' })
     } finally {

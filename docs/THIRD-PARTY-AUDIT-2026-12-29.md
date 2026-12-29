@@ -15,9 +15,9 @@
 
 但项目有三个需要优先管理的风险：
 
-1. **审批覆盖面容易被误解**：`approval.guardMutations` 原先没有拦截后台命令启动工具 `shell_start`。该工具可以启动任意受 DSH shell 权限约束的命令，因此能绕开使用者对“写操作需要人工确认”的直觉预期。本轮已补上审批门，并添加回归测试；测试尚未能在当前环境执行。
+1. **审批覆盖面容易被误解**：`approval.guardMutations` 原先没有拦截后台命令启动工具 `shell_start`。该工具可以启动任意受 DSH shell 权限约束的命令，因此能绕开使用者对“写操作需要人工确认”的直觉预期。已补上审批门；补充测试配置启用 shell 能力后，回归测试已通过。
 2. **默认权限配置偏向兼容性而非最小权限**：默认 `session.scope=all`、`approval.guardMutations=false`，并开放 shell 与 Agent tools。对完全可信、仅本机使用的管理员场景可以接受；如果把 bearer token 交给远程服务或第三方客户端，权限面过宽。
-3. **验证闭环不完整**：本轮 TypeScript 类型检查通过，但 Vitest 在启动配置阶段因环境 `spawn EPERM` 失败，未运行任何测试用例。因此本报告可以给出静态代码审计与类型检查结论，但不能声称全量回归通过。
+3. **验证闭环已完成本地阶段**：最新一次 `pnpm typecheck`、全量 `pnpm test`、`pnpm build`、文档一致性检查和 `git diff --check` 均通过；仍缺真实 ChatGPT 多网页与部署实例日志验证，因此线上兼容性结论仍未闭环。
 
 **风险评级（本轮判断）**：整体中等；在 bearer token 被共享给不完全可信客户端、且保持 `session.scope=all` 与 shell/Agent 工具开放的部署方式下，风险升为高。
 
@@ -112,13 +112,15 @@
 
 ## 5. 本轮自我迭代
 
-本轮已实施的改动：
+已实施的改动：
 
-1. `src/mcp/tools.ts`：将 `shell_start` 纳入 `approval.guardMutations` 审批门。
-2. `tests/mcp-endpoint.test.ts`：新增后台 shell 启动审批回归测试。
-3. `src/config.ts`、`src/client/locales.ts`、`cordis.patch.yml`、`docs/README-DETAILS.md`、`docs/README-DETAILS.zh.md`：同步更新配置说明和用户文档。
+1. `src/mcp/tools.ts`：将 `shell_start` 纳入 `approval.guardMutations` 审批门（已提交 `3f85bd7`）。
+2. `tests/mcp-endpoint.test.ts`：新增后台 shell 启动审批回归测试，并修正测试桩未启用 shell capability 的配置问题。
+3. `src/mcp/oauth.ts`、`src/index.ts`：新增 OAuth 生命周期审计事件；Refresh Token 10 秒幂等重试窗口，同时保留窗口外重放撤销。
+4. `tests/oauth.test.ts`：覆盖并发刷新、重启恢复、窗口外重放、审计指纹与 Token 明文不落日志。
+5. `docs/GPT连接指南.md`、中英文详细 README 与本报告：修正 OAuth 持久化说明并记录审计事件和多网页刷新策略。
 
-当前改动仍未提交，等待测试环境验证后再提交。
+OAuth 专项改动已通过当前本地全量验证，仍待提交；未执行远端 Push、发布或生产部署。
 
 ## 6. 下一阶段建议顺序
 
@@ -135,14 +137,55 @@
 |---|---|
 | 初始 Git 状态 | 通过，干净 |
 | `pnpm typecheck`（修改前） | 通过 |
-| `pnpm test` | 未运行用例；Vitest 配置加载阶段 `spawn EPERM` |
-| `pnpm typecheck`（修改后） | 通过 |
+| `pnpm test`（最新） | 通过：49 文件，895 passed，6 skipped |
+| `pnpm typecheck`（最新） | 通过 |
 | `git diff --check` | 通过 |
-| 新增 shell_start 审批测试 | 已写入，未执行 |
-| 全量构建 | 未执行 |
-| Git 提交 | 尚未提交 |
+| shell_start 审批回归 | 通过 |
+| `pnpm build` | 通过：服务端与客户端 bundle 完成 |
+| `node tools/check-docs.mjs` | 通过：56 工具、35 配置键、中英文 README 对齐 |
+| OAuth 专项变更 Git 提交 | 尚未提交 |
 
 **审计结论不是“全部安全”或“全部完成”。** 当前可以确认一项策略覆盖缺口已修复并通过类型检查；仍需在不受子进程限制的环境执行测试，随后才能决定是否提交。其余发现已按“已证实风险 / 部署风险 / 待验证风险”区分。
+
+## 9. OAuth 多网页重新登录问题专项复核（追加：2026-12-29）
+
+### 9.1 用户报告与时间线判断
+
+- 用户报告：ChatGPT 网页端同时打开多个网页/会话连接同一 MCP 时，频繁要求重新登录；重新登录发生时，首个 Access Token 的一小时有效期尚未结束。
+- 源码常量：`ACCESS_TOKEN_TTL_MS = 60 * 60_000`（1 小时），`REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000`（30 天）。因此，“Access Token 尚未到期”不能排除 Refresh Token 已提前被使用、重放检测或主动撤销导致授权族失效。
+
+### 9.2 已证实的代码路径与复现
+
+- `handleToken()` 使用 `withTokenMutation()` 串行处理 token mutation；但串行只保证状态修改不并发，并不让同一个旧 Refresh Token 的第二次提交幂等。
+- 第一次刷新会删除旧 Refresh Token、记录旧 token 指纹、签发新的 Access/Refresh Token。第二次请求若携带同一个旧 token，会命中 `consumedRefreshTokens`，随后调用 `revokeGrantId()`。
+- `revokeGrantId()` 会删除该 Grant 下所有活动 Access Token 与 Refresh Token，并持久化 revoked tombstone。因此，即使 Access Token 原本还有数十分钟有效期，也会立即失效。
+- 回归测试曾实际复现：两个并发请求提交同一个 Refresh Token，响应为一个 HTTP 200、一个 HTTP 400；第二个请求会触发整个 Grant 撤销。这是代码级复现，不是 ChatGPT 线上日志证据。尚未取得 ChatGPT 浏览器真实请求轨迹，因此不能断言用户每次重新登录都由该路径引起。
+
+### 9.3 本轮修正
+
+- 增加 10 秒 Refresh Token 重试幂等窗口：同一旧 token 在窗口内再次提交，只有在对应替换 Access/Refresh Token 仍有效时，返回相同的替换 token pair，不重复轮换、不撤销 Grant。
+- 窗口过后再次提交已消费 Refresh Token，仍触发原有 reuse detection 和 Grant family 撤销；未知/过期 token 仍返回 `invalid_grant`。因此只对极短时间内的重复请求做幂等，不把长期重放当作正常刷新。
+- 幂等恢复字段写入现有 version 2 token store，保持兼容读取旧记录；`cleanup()` 在 10 秒窗口结束后清除重复响应缓存字段，保留旧 token 指纹用于长期重放检测。
+- 新增结构化 OAuth 生命周期审计回调，并在 `src/index.ts` 接入服务日志。记录授权码兑换、Refresh Token 请求/签发/重试、拒绝、重放检测和 Grant 撤销；记录时间、request ID、client/resource、来源 IP、User-Agent、Token/Grant 的截断 SHA-256 指纹与过期时间。**不记录任何 Access Token、Refresh Token 或授权码明文。**
+- 关键事件：`authorization_code_exchange`、`token_request`、`refresh_token_rotation`、`refresh_token_retry_reused`、`refresh_token_replay_detected`、`refresh_token_rejected`、`grant_revoked`。
+- 已修正文档中 OAuth token 重启持久化描述不一致的问题：代码会持久化并恢复未过期 token；授权码与待完成授权事务仍在内存中。
+
+### 9.4 验证证据
+
+- `pnpm typecheck`：通过（Node/服务端与客户端 TypeScript 目标）。
+- `pnpm exec vitest run tests/oauth.test.ts`：通过，25/25。
+- `pnpm test`：通过，49 个测试文件通过；895 项通过、6 项按既有标记跳过，共 901 项。
+- `pnpm build`：通过，服务端 `lib/index.js` 与客户端 `lib/client.js` 均完成构建。
+- `node tools/check-docs.mjs`：通过，56 项工具、35 项配置键与中英文 README 一致性检查通过。
+- `git diff --check`：通过。构建器输出第三方依赖声明文件提示（Cordis 相对 module declaration），未阻断构建。
+- 覆盖内容：同一 Refresh Token 的并发双请求返回同一替换 token pair；审计事件包含签发与刷新指纹且不包含 Token 明文；重启后幂等窗口可恢复；超过 10 秒后重放仍撤销 Grant；legacy token migration 与持久化失败回归仍通过。
+- 尚未完成：真实 ChatGPT 多网页运行观测，以及用户实际部署实例的 OAuth 日志采集。不能把测试通过写成 ChatGPT 线上问题已彻底解决。
+
+### 9.5 仍需采集的线上证据
+
+- 用户下一次遇到重新登录时，检查同一时间窗口是否出现 `refresh_token_replay_detected` 与 `grant_revoked`，并按 `grantFingerprint`、`presentedRefreshFingerprint`、`requestId` 关联前后事件。
+- 如果没有 replay/revocation 事件，继续排查 token store 持久化失败、OAuth 配置/issuer/resource 变化、服务重启、客户端连接是否拿到不同 grant，以及 ChatGPT 端是否主动发起重新授权。
+- 当前日志可证明服务端收到了哪些刷新请求以及签发了哪一组 token 指纹；它不能直接证明两个网页在 ChatGPT 内部共享了同一份 refresh-token 存储。该问题仍需通过多标签页实测与日志关联确认。
 
 ## 8. 对既有能力缺口文档的复核
 

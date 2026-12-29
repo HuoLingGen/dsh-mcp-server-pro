@@ -204,14 +204,15 @@ oauth:
 
 `issuer` 必须填写客户端实际访问的公开基础 origin，不带路径；公网部署必须使用 HTTPS，只有 localhost/loopback 开发环境允许 HTTP，且 loopback issuer 要求监听地址也绑定 loopback。使用插件自有监听器时，`http.port` 必须固定；只有同时启用 DSH Web Server 挂载时才允许 `port: 0`。MCP 端点必须通过插件监听器或 DSH Web Server 挂载对客户端可达。
 
-内置授权服务器实现 MCP 资源元数据（RFC 9728）、授权服务器发现（RFC 8414）、CIMD 与 DCR 客户端注册、授权码流程、PKCE S256，以及绑定 MCP resource 的不透明 Bearer Token。浏览器授权页使用独立的 OAuth 管理员密码验证操作员，与 `auth.token` 完全分开。管理员密码留空时自动生成 43 位随机密码，并持久化到 `$DSH_HOME/dsh-mcp-server-pro/oauth-admin-password`；设置面板可点击“复制密码”取得原始值。手动设置的密码至少 12 个字符。客户端注册信息持久化到 `$DSH_HOME/dsh-mcp-server-pro/oauth-clients.json`；授权码和访问令牌保存在内存中。访问令牌有效期为一小时，重启 DSH 后客户端需要重新授权。
+内置授权服务器实现 MCP 资源元数据（RFC 9728）、授权服务器发现（RFC 8414）、CIMD 与 DCR 客户端注册、授权码流程、PKCE S256，以及绑定 MCP resource 的不透明 Bearer Token。浏览器授权页使用独立的 OAuth 管理员密码验证操作员，与 `auth.token` 完全分开。管理员密码留空时自动生成 43 位随机密码，并持久化到 `$DSH_HOME/dsh-mcp-server-pro/oauth-admin-password`；设置面板可点击“复制密码”取得原始值。手动设置的密码至少 12 个字符。客户端注册信息持久化到 `$DSH_HOME/dsh-mcp-server-pro/oauth-clients.json`；Access Token、Refresh Token、已消费 Refresh Token 指纹和 revoked grant 状态持久化到 `$DSH_HOME/dsh-mcp-server-pro/oauth-tokens.json`，DSH 正常重启后恢复未过期令牌。授权码和待完成授权事务保存在内存中。Access Token 有效期为一小时，Refresh Token 有效期为 30 天。
+
+刷新安全与诊断：每次授权码兑换、Refresh Token 提交、轮换签发、短时重复请求、重放检测、Token 存储写入失败和 grant 撤销都会产生结构化 OAuth 生命周期日志。日志只记录 Token 的 SHA-256 截断指纹、Grant 指纹、client/resource、时间、请求来源与结果，不记录任何 Token 明文。两个网页或客户端在 10 秒内并发/重试提交同一个刚轮换的 Refresh Token 时，服务端返回相同的新 Access/Refresh Token，避免把正常并发误判为盗用；超过该窗口再次提交已消费 Token，仍触发整个 grant family 撤销。可重点检索 `refresh_token_rotation`、`refresh_token_retry_reused`、`refresh_token_replay_detected`、`grant_revoked`、`refresh_token_rejected`、`token_store_write_failed` 和 `authorization_code_exchange`。
 
 固定 API Key 使用现有 `auth.token` 配置；OAuth 关闭时，客户端通过 `Authorization: Bearer <API Key>` 发送。留空时使用 DSH 生成并持久化的令牌。**启用 OAuth 后，MCP 端点只接受 OAuth Access Token，固定 API Key 不再被接受**；关闭 OAuth 后恢复固定 API Key 认证。OAuth 管理员密码只用于授权页面批准客户端，不是 MCP 访问令牌。
 
 无法设置请求头的客户端可以改用 `?token=<token>`。但优先用请求头：写在 URL 里的凭证可能被
 你的 shell 历史、反向代理的访问日志、或浏览器历史留下。DSH 自己不记录查询串
-（`webserver/src/index.ts:224`），插件也不记录 token，所以这更多是一个值得养成的习惯，而不是
-这段代码引入的泄漏。
+（`webserver/src/index.ts:224`），插件不会记录 Token 明文，但会记录用于诊断的不可逆短指纹。
 
 **支持 HTTP 的客户端**（Streamable HTTP）：
 

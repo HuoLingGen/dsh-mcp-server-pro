@@ -230,6 +230,7 @@ export function apply(ctx: Context, config: unknown): void {
       '[dsh-mcp-server-pro] OAuth client registry persistence warning: %s',
       error instanceof Error ? error.message : String(error),
     ),
+    onAuditEvent: (event) => log.info({ oauthAudit: event }, '[dsh-mcp-server-pro] OAuth lifecycle audit'),
     onGrantRevoked: async (owner) => await gptEvents.revokeOwner(owner),
   })
 
