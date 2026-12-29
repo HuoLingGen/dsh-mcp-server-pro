@@ -1,4 +1,9 @@
-<h1 align="center"><strong>DSH-MCP-Server-Pro</strong></h1>
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HuoLingGen/dsh-mcp-server-pro/main/assets/logo-dark.svg">
+  <img src="https://raw.githubusercontent.com/HuoLingGen/dsh-mcp-server-pro/main/assets/logo-light.svg" width="180" alt="DSH-MCP-Server-Pro">
+</picture>
+</p>
 
 <p align="center">English | <a href="README.zh.md">中文</a></p>
 

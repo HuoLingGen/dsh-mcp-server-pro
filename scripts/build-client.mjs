@@ -325,7 +325,7 @@ function validateArtifact(id) {
   for (const [label, marker] of [
     ['tab navigation', 'dshmcp_tabs'],
     ['selected-tab state', 'aria-selected'],
-    ['Chinese README overview', 'logo-light.png'],
+    ['Chinese README overview', 'logo-light.svg'],
     ['Agent tools master switch', 'Agent tools master switch'],
     ['endpoint settings tab', 'Endpoint settings'],
     ['plugin-owned stylesheet identity', 'dsh-mcp-server-pro'],

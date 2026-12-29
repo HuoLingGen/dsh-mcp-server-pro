@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">M Server Logo</title>
+  <desc id="desc">A geometric gradient M with a small server status icon.</desc>
+  <defs>
+    <linearGradient id="m" x1="72" y1="96" x2="432" y2="400" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <path d="M82 378V145c0-22 18-40 40-40h36l98 124 98-124h36c22 0 40 18 40 40v233h-78V226l-96 120-96-120v152z" fill="url(#m)"/>
+  <g transform="translate(326 326)">
+    <rect x="0" y="0" width="112" height="92" rx="17" fill="#FFFFFF" stroke="#1746A2" stroke-width="9"/>
+    <path d="M18 30h76M18 62h76" stroke="#1746A2" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="28" cy="30" r="5" fill="#06B6D4"/>
+    <circle cx="28" cy="62" r="5" fill="#2563EB"/>
+  </g>
+</svg>
