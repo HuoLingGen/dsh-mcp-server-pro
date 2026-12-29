@@ -117,6 +117,10 @@ describe('config loading through Cordis', () => {
     expect(config.limits.agentToolTimeoutMs).toBe(120_000)
   })
 
+  it('preserves inherit so the plugin does not override the session policy', () => {
+    expect(load({ approval: { policy: 'inherit' } }).approval.policy).toBe('inherit')
+  })
+
   it('keeps sibling defaults when a nested section is partially set', () => {
     // The regression this guards: a schema that replaces a section wholesale
     // leaves `http.host` undefined and the listener binds to nothing.

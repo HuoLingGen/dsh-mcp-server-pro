@@ -13,21 +13,23 @@ import type { DshSessionController } from '../src/dsh/types.js'
  */
 
 /** A config with the approval policy under test. */
-function configWithApproval(policy: 'inherit' | 'allow'): Config {
+function configWithApproval(policy: 'inherit' | 'allow' | 'deny'): Config {
   return { ...testConfig(), approval: { ...testConfig().approval, policy } }
 }
 
 /** A driver whose controller resolves an agent and whose approval service records calls. */
 function driverWith(options: {
-  policy: 'inherit' | 'allow'
+  policy: 'inherit' | 'allow' | 'deny'
   resolution?: { agent: unknown } | { error: Error }
   hasApprovalService?: boolean
 }): {
   driver: DshDriver
   policies: { agent: unknown; policy: string }[]
   controller: DshSessionController
+  get resolveAgentCalls(): number
 } {
   const policies: { agent: unknown; policy: string }[] = []
+  let resolveAgentCalls = 0
   const agent = { session: { id: 'session-1' } }
   const controller = {
     create: async () => ({ sessionId: 'session-1', agentPreset: 'standard' }),
@@ -35,7 +37,10 @@ function driverWith(options: {
     selectModel: async (request: { provider: string; model: string }) => ({
       selected: { provider: request.provider, model: request.model },
     }),
-    resolveAgent: async () => options.resolution ?? { agent },
+    resolveAgent: async () => {
+      resolveAgentCalls += 1
+      return options.resolution ?? { agent }
+    },
     fork: async () => ({ sessionId: 'session-child' }),
     prompt: async () => ({ accepted: true }),
     cancel: () => ({ accepted: true }),
@@ -56,10 +61,24 @@ function driverWith(options: {
       : name === 'sessionQuery' ? query : name === 'approval' && options.hasApprovalService !== false ? approval : undefined),
     logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
   }
-  return { driver: new DshDriver(ctx, () => configWithApproval(options.policy)), policies, controller }
+  return {
+    driver: new DshDriver(ctx, () => configWithApproval(options.policy)),
+    policies,
+    controller,
+    get resolveAgentCalls() { return resolveAgentCalls },
+  }
 }
 
 describe('approval.policy', () => {
+  it('does not resolve the agent or call setPolicy in inherit mode', async () => {
+    const { driver, policies, resolveAgentCalls } = driverWith({ policy: 'inherit', hasApprovalService: false })
+    const created = await driver.createSession({ cwd: tmpdir() })
+    expect(policies).toEqual([])
+    expect(resolveAgentCalls).toBe(0)
+    expect(created.approvalPolicy).toBeUndefined()
+    expect(created.approvalPolicyError).toBeUndefined()
+  })
+
   it('switches a created session to the unattended stance when set to allow', async () => {
     const { driver, policies } = driverWith({ policy: 'allow' })
     const created = await driver.createSession({ cwd: tmpdir() })
@@ -70,11 +89,12 @@ describe('approval.policy', () => {
     expect(created.approvalPolicyError).toBeUndefined()
   })
 
-  it('leaves the harness alone under inherit (the default)', async () => {
-    const { driver, policies } = driverWith({ policy: 'inherit' })
+  it('sets the harness to ask under deny mode', async () => {
+    const { driver, policies } = driverWith({ policy: 'deny' })
     const created = await driver.createSession({ cwd: tmpdir() })
-    expect(policies).toEqual([])
-    expect(created.approvalPolicy).toBeUndefined()
+    expect(policies).toHaveLength(1)
+    expect(policies[0]?.policy).toBe('ask')
+    expect(created.approvalPolicy).toBe('ask')
     expect(created.approvalPolicyError).toBeUndefined()
   })
 
@@ -102,6 +122,14 @@ describe('approval.policy', () => {
     expect(forked.sessionId).toBe('session-child')
     expect(forked.approvalPolicy).toBe('never')
     expect(policies).toHaveLength(1)
+  })
+
+  it('applies deny mode to forked children too', async () => {
+    const { driver, policies } = driverWith({ policy: 'deny' })
+    const forked = await driver.forkSession({ sessionId: 'session-1' })
+    expect(forked.approvalPolicy).toBe('ask')
+    expect(policies).toHaveLength(1)
+    expect(policies[0]?.policy).toBe('ask')
   })
 
   it('advertises whether the deployment can apply it', async () => {

@@ -163,11 +163,12 @@ export const zh: Record<string, string> = {
   'field.limits.agentToolTimeoutMs.hint': 'dsh_tool_call 的默认超时，单次调用可以覆盖。',
 
   'field.approval.policy': '审批策略',
-  'field.approval.policy.hint': '默认只对本插件创建的会话生效，不影响 DSH 里的其他会话。',
-  'field.approval.policy.inherit': '继承 DSH 权限设置',
-  'field.approval.policy.allow': '自动批准本插件创建的会话',
+  'field.approval.policy.hint': '只影响本插件创建或 fork 的会话。继承：插件不干预，完全沿用 DSH 会话层设置；全通过：插件将会话策略设为 never；全不通过：插件将会话策略设为 ask，并拒绝该会话的审批请求。与下方本插件文件和 Shell 工具的人工确认开关相互独立。',
+  'field.approval.policy.inherit': '继承（使用 DSH 会话设置）',
+  'field.approval.policy.allow': '全通过（自动批准）',
+  'field.approval.policy.deny': '全不通过（自动拒绝）',
   'field.approval.guardMutations': '让 MCP 客户端确认本插件的写操作',
-  'field.approval.guardMutations.hint': '开启后 file_write / file_edit / file_delete / file_move / shell_run / shell_start 会先挂起等人确认；超时按拒绝处理。',
+  'field.approval.guardMutations.hint': '开启后 file_write / file_edit / file_delete / file_move / shell_run / shell_start（均由本插件注册）会先挂起等人确认；超时按拒绝处理。',
   'field.approval.humanTimeoutMs': '人工审批超时（毫秒）',
   'field.approval.humanTimeoutMs.hint': '超时按拒绝处理：人在回路的失败方向必须是拒绝，不能是静默放行。',
 
@@ -375,11 +376,12 @@ export const en: Record<string, string> = {
   'field.limits.agentToolTimeoutMs.hint': 'The default dsh_tool_call timeout; a single call may override it.',
 
   'field.approval.policy': 'Approval policy',
-  'field.approval.policy.hint': 'Either way this only affects sessions this plugin created, never the rest of DSH.',
-  'field.approval.policy.inherit': 'Inherit DSH permissions',
-  'field.approval.policy.allow': 'Auto-approve this plugin’s sessions',
+  'field.approval.policy.hint': 'Only affects sessions created or forked by this plugin. Inherit leaves the DSH session policy untouched; allow sets the session policy to never; deny sets it to ask and rejects its approval requests. Independent of the human-confirmation switch for this plugin’s own file and shell tools below.',
+  'field.approval.policy.inherit': 'Inherit (use DSH session settings)',
+  'field.approval.policy.allow': 'Allow all (auto-approve)',
+  'field.approval.policy.deny': 'Deny all (auto-reject)',
   'field.approval.guardMutations': 'Ask an MCP client to approve this plugin’s writes',
-  'field.approval.guardMutations.hint': 'While on, file_write / file_edit / file_delete / file_move / shell_run are held for a human; a timeout answers rejected.',
+  'field.approval.guardMutations.hint': 'While on, file_write / file_edit / file_delete / file_move / shell_run / shell_start (all registered by this plugin) are held for a human; a timeout answers rejected.',
   'field.approval.humanTimeoutMs': 'Human approval timeout (ms)',
   'field.approval.humanTimeoutMs.hint': 'A timeout answers "rejected": the human bridge must fail closed, never silently allow.',
 

@@ -493,8 +493,7 @@ argument as F2), but it means the `allow` policy should be read as covering this
 - **The token file is trusted as-is.** `token.ts:47-49` follows whatever is at that path (symlink,
   foreign owner, group-readable). Harmless with the default 0700 `$DSH_HOME`, worth an `lstat`
   regular-file + uid check when `DSH_HOME` points into a shared or container-mounted path.
-- **`?token=` puts the credential in request URLs** (`http.ts:48-54`), which land in proxy logs and shell
-  history. It is documented as a fallback (`README.md:47-50`); it exists for header-less clients only.
+- **`?token=` puts the credential in request URLs** (`http.ts:48-54`), which may land in proxy logs, browser history or copied links. This is an intentional compatibility path for clients that cannot set headers, not an authentication bypass. Keep it enabled; prefer `Authorization: Bearer` only when the client supports it, and configure proxies not to log full query strings.
 - **`scripts/smoke.mjs` / `scripts/exercise.mjs` accept `--token <value>`**, visible in `ps` to any local
   user. Development-only, but they are the documented acceptance path.
 - **`dsh_info` discloses the absolute token-file path** (`src/mcp/tools.ts:124`, e.g.

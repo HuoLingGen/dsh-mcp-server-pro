@@ -116,9 +116,9 @@
           # Default timeout for `dsh_tool_call`, in milliseconds.
           agentToolTimeoutMs: 120000
         approval:
-          # 'inherit' leaves the harness approval policy alone. 'allow' installs
-          # an answerer that approves every request made by sessions this plugin
-          # drives — only use it when you understand what the agent may run.
+          # 'inherit' leaves the DSH session's own approval policy untouched.
+          # 'allow' approves all requests for plugin-created/forked sessions;
+          # 'deny' rejects all such requests.
           policy: inherit
           # Hold this endpoint's OWN file_write/file_edit/file_delete/file_move,
           # shell_run and shell_start for a connected MCP client (approval_list /

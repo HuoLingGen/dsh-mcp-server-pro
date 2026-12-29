@@ -640,15 +640,20 @@ describe('approval answerer', () => {
     expect(foreign).toBe('unavailable')
   })
 
-  it('stays out of the waterfall entirely under the default policy', async () => {
+  it('auto-approves owned-session requests when explicitly set to allow', async () => {
     const port = await freePort()
-    const { root } = await bootWithContext((ctx) => {
+    const { root, url } = await bootWithContext((ctx) => {
       ctx.provide('sessionController', {
         create: async () => ({ sessionId: 'session-owned' }),
         list: async () => ({ items: [] }),
+        resolveAgent: async () => ({ agent: {} }),
       })
-      return pluginConfig({ port })
+      ctx.provide('approval', { setPolicy: (_agent: unknown, _policy: string) => {} })
+      return pluginConfig({ port, approval: { policy: 'allow', humanTimeoutMs: 120000, guardMutations: false } })
     })
+
+    const created = JSON.parse((await callTool(url, 'session_create', { cwd: tmpdir() })).text) as { sessionId: string }
+    expect(created.sessionId).toBe('session-owned')
 
     const result = await waterfall(
       root,
@@ -656,7 +661,61 @@ describe('approval answerer', () => {
       { agent: { id: 'session-owned' } },
       () => Promise.resolve('unavailable'),
     )
-    expect(result).toBe('unavailable')
+    expect(result).toBe('allowed-once')
+  })
+
+  it('passes owned-session requests to the original DSH approval waterfall in inherit mode', async () => {
+    const port = await freePort()
+    const { root, url } = await bootWithContext((ctx) => {
+      ctx.provide('sessionController', {
+        create: async () => ({ sessionId: 'session-inherit' }),
+        list: async () => ({ items: [] }),
+      })
+      return pluginConfig({ port, approval: { policy: 'inherit', humanTimeoutMs: 120000, guardMutations: false } })
+    })
+    const created = JSON.parse((await callTool(url, 'session_create', { cwd: tmpdir() })).text) as {
+      sessionId: string
+      approvalPolicy?: string
+      approvalPolicyError?: string
+    }
+    expect(created).toMatchObject({ sessionId: 'session-inherit' })
+    expect(created.approvalPolicy).toBeUndefined()
+    expect(created.approvalPolicyError).toBeUndefined()
+    let delegated = false
+    const result = await waterfall(root, 'approval/request', { agent: { id: 'session-inherit' } }, () => {
+      delegated = true
+      return Promise.resolve('original-session-policy')
+    })
+    expect(delegated).toBe(true)
+    expect(result).toBe('original-session-policy')
+  })
+
+  it('rejects every approval request for plugin-owned sessions in all-deny mode', async () => {
+    const port = await freePort()
+    const { root, url } = await bootWithContext((ctx) => {
+      ctx.provide('sessionController', {
+        create: async () => ({ sessionId: 'session-denied' }),
+        list: async () => ({ items: [] }),
+        resolveAgent: async () => ({ agent: {} }),
+        selectModel: async () => ({ selected: { provider: 'p', model: 'm' } }),
+        prompt: async () => ({ accepted: true }),
+        cancel: () => ({ accepted: true }),
+        inspect: async () => ({ events: [] }),
+      })
+      ctx.provide('approval', { setPolicy: (_agent: unknown, _policy: string) => {} })
+      return pluginConfig({ port, approval: { policy: 'deny', humanTimeoutMs: 120000, guardMutations: false } })
+    })
+
+    const created = JSON.parse((await callTool(url, 'session_create', { cwd: tmpdir() })).text) as {
+      sessionId: string
+      approvalPolicy?: string
+    }
+    expect(created.sessionId).toBe('session-denied')
+    expect(created.approvalPolicy).toBe('ask')
+    const denied = await waterfall(root, 'approval/request', { agent: { id: 'session-denied' } }, () => Promise.resolve('unavailable'))
+    expect(denied).toBe('rejected')
+    const foreign = await waterfall(root, 'approval/request', { agent: { id: 'session-not-owned' } }, () => Promise.resolve('unavailable'))
+    expect(foreign).toBe('unavailable')
   })
 })
 

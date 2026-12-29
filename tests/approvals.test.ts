@@ -1,8 +1,8 @@
 /**
  * The human-in-the-loop approval broker.
  *
- * `approval.policy: "human"` makes this endpoint answer the harness's approval
- * waterfall by *waiting*: the request is published on `dsh://approvals`, offered to a
+ * `approval.guardMutations` makes this endpoint hold its own MCP mutation calls:
+ * the request is published on `dsh://approvals`, offered to a
  * stateful 2025-era client as an MCP elicitation, and held until someone answers or
  * the timeout fires. The tests pin the properties that make that safe:
  *

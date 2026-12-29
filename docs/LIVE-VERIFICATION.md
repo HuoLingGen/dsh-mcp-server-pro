@@ -133,8 +133,10 @@ driven over the same MCP endpoint a real upstream uses; the recipe and the raw r
 | `dsh_tool_list` reflects the session's own tool scope | 0.2.0 | listed the live scope of a real session |
 | `dsh_tool_call` runs a permitted tool through DSH's own pipeline (guards, sandbox, approval, spill) | 0.2.0 | called `read`/`glob` in a real session |
 | `run_code` is in the allow-list only when explicitly configured, because it can invoke any tool by name | 0.2.0 | default allow-list has no `run_code`; enabling it required a config edit |
+| `approval.policy: "inherit"` leaves the DSH session policy untouched | 0.70.2 | create/fork does not call `approval.setPolicy`; the approval waterfall delegates to `next()` |
 | `approval.policy: "allow"` actually switches the session to the harness's unattended stance | 0.15.0 | live log line: the approval policy changed from `ask` to `never`; a create/fork reply carried `approvalPolicy` |
-| A missing approval service or unresolvable agent reports `approvalPolicyError` instead of silently asking | 0.15.0 | bare profile |
+| `approval.policy: "deny"` switches the session to `ask` and the plugin's highest-priority waterfall handler returns `rejected` | 0.70.2 | code-path regression tests; live end-to-end approval request still requires Host verification |
+| A missing approval service or unresolvable agent reports `approvalPolicyError` for explicit `allow`/`deny` overrides | 0.15.0 | bare profile; `inherit` needs no approval service |
 
 ### Worktrees and session organization
 

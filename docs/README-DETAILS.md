@@ -325,6 +325,12 @@ README.
 
 ## Tools
 
+The table below lists MCP tools registered directly by this plugin's source; it is not the final runtime
+public tool count. `tools/list` changes with tool-group toggles, Host capabilities, third-party plugin
+registrations and MCP tools added or removed at runtime. The Agent catalog returned by `dsh_tool_list`
+also changes with the active session's Agent scope and user configuration. Use the connected
+`tools/list` / `dsh_tool_list` result as the runtime truth; this source snapshot is not a fixed upper bound.
+
 The data-returning tools (`dsh_info`, `session_list`, `session_usage`, `session_messages`, `file_list`,
 `workspace_list`) also declare an output schema and return `structuredContent` beside the text block, so a
 schema-aware client can read the object directly instead of parsing JSON out of text.
@@ -363,8 +369,8 @@ schema-aware client can read the object directly instead of parsing JSON out of 
 | `subagent_tree` | The sessions one session spawned, as the DSH Subagent panel renders them: each child\'s `id`, `createdAt`, `mode` (one-shot/external/continuable/unknown) and `label` when it has one. With `includeDescendants` the whole subtree is returned too, each row carrying `parentId` and `depth`; a child that could not be read appears with a `reason` (`corrupt`/`unsupported`/`unavailable`) instead of being dropped. Read-only; `session.scope` applies to the parent session. |
 | `skill_list` | The instruction library the DSH agent can load, as the harness reports it: each skill\'s `name`, `description`, `whenToUse`, `provider`, `source` (project/user/runtime/bundled), model/user invocability and `path` when it is a file. `cwd` selects the project-scoped providers, so the same instance can offer different skills per checkout; `sessionId` reads the catalog through that session\'s agent preset (where the shipped presets\' bundled skills live — a host-only read sees fewer); `complete: false` means a provider is still loading and the list is not exhaustive. Read-only. Refused while `session.scope` is `"owned"`, because that catalog belongs to the instance rather than to a session. |
 | `skill_read` | The full definition of one skill including its instruction body — the same text the DSH agent loads — so a caller can follow the user\'s own project conventions instead of inventing them. Give the exact `name` from `skill_list`; `sessionId` reads it through that session\'s preset and `cwd` selects the project scope. The body is bounded by `maxChars` (default 32 KiB, max 128 KiB) and flagged `textTruncated` when cut. Read-only. Refused while `session.scope` is `"owned"`. |
-| `approval_list` | The approval requests currently blocking a turn, oldest first — the `approvalId` to answer, the `sessionId`/`toolName` that raised it, the harness `reason` (plus a localized `displayReason` when it has one), `createdAt` and the `expiresAt` it will be answered `rejected` at. Only populated when `approval.policy` is `"human"`; that is the setting which routes approvals raised by sessions this endpoint created to a connected client instead of deciding them. `includeSettled` also returns the recent decisions with who answered (`tool`, `elicitation`, `timeout`, `cancelled`), for audit. Also published as the `dsh://approvals` resource, so a client can subscribe and be told when something needs an answer. Read-only. |
-| `approval_decide` | Answer one pending approval request as a human clicking Allow or Reject would: `decision: "allow"` lets the tool run once, `"reject"` refuses it, and an optional `reason` is recorded with the settlement. An id that is no longer pending (it timed out, the turn was cancelled, or another client answered) returns `decided: false` with the reason instead of an error, so a race is not a failure. Requires `approval.policy: "human"`. |
+| `approval_list` | The requests currently held by this plugin's mutation-approval gate, oldest first, including `approvalId`, `sessionId`, `toolName`, `toolSource`, reason and timestamps. `toolSource: "plugin-mcp"` identifies an MCP tool generated and executed directly by this plugin. `pluginGeneratedTools` lists the six plugin-generated tools that can be held: `file_write`, `file_edit`, `file_delete`, `file_move`, `shell_run` and `shell_start`. `includeSettled` also returns recent decisions and who answered, for audit. The queue is also published as `dsh://approvals`. Read-only. |
+| `approval_decide` | Answer one pending approval for a plugin-generated MCP mutation tool: `decision: "allow"` lets it run once, `"reject"` refuses it, and an optional `reason` is recorded. An id that is no longer pending returns `decided: false`. Requires `approval.guardMutations: true`. |
 | `schedule_create` | Create a **Host** scheduled task: an instruction the harness delivers to a conversation at each occurrence, whether or not this endpoint or any client is connected. Give exactly one timing form — `rrule` (one `DTSTART` line plus one `RRULE` line, the RFC 5545 subset the DSH Automation page writes, e.g. `"DTSTART;TZID=Asia/Singapore:20260901T080000\nRRULE:FREQ=DAILY;COUNT=3"`), `afterSeconds` for a one-shot N seconds from now, or `everySeconds` for a fixed interval. `target` decides where each delivery lands: `"session"` updates an existing conversation (needs `sessionId`), `"new_once"` creates one conversation on the first delivery and reuses it, `"new"` starts a fresh conversation every time; the two new-conversation targets accept `cwd` and `agentPreset`. The default target is `"session"` when `sessionId` is given and `"new"` otherwise. The reply is the stored task with its generated id, `scheduledAt`, `status` and timing variant fields. Tasks are Host records, not session records, so this surface is refused while `session.scope` is `"owned"`. |
 | `schedule_list` | One page of Host scheduled tasks, active ones first by next occurrence and paused/ended ones after. `active: true` keeps only active tasks, `false` only paused and ended ones; absent returns every task. `limit` is 1–200 (default 20) and `offset` skips rows. Each row carries the task `id`, `title`, `prompt`, its timing fields, `scheduledAt`, `status`, `target` and the last delivery once it has fired. Lists tasks any session created; refused while `session.scope` is `"owned"`. |
 | `schedule_view` | One Host scheduled task by `scheduleId`, with the same fields `schedule_list` reports plus its delivery target detail. An id that no longer exists answers `{ "found": false, "id": ... }` rather than an error, so a cleanup loop stays idempotent. Refused while `session.scope` is `"owned"`. |
@@ -911,23 +917,31 @@ draws a warning at boot, and a generated one is 43 characters of CSPRNG output.
   tool switched off is not safe to hand to a caller you would not give a login to. For real
   containment, run the whole DSH instance inside an OS-level sandbox or as a dedicated
   unprivileged account, and treat the token as that account's password.
-- `approval.policy` decides what happens when the DSH agent wants to run something the harness
-  would normally ask a human about:
-  - `inherit` (default) — the plugin does not answer. With no browser attached, an
-    approval-requiring tool resolves `unavailable` and the agent's action fails closed.
-  - `allow` — every session **this plugin creates** (and every forked child) is switched to the
-    harness's unattended stance (`never`) through the approval service, and the harness tells the
-    agent about the switch. Sessions the plugin did not create keep your policy, so your own
-    interactive sessions are untouched. This is what makes unattended agent runs work; it is a
-    real widening of what the agent may execute. The create/fork reply reports
-    `approvalPolicy: "never"`, or `approvalPolicyError` when the switch could not be made.
+- `approval.policy` controls whether this plugin intervenes in DSH approvals, only for sessions
+  **created or forked by this plugin**:
+  - `inherit` (default) — true pass-through. The plugin does not call `approval.setPolicy()` when
+    creating/forking a session, and calls `next()` unchanged in the approval waterfall. The DSH
+    session's existing policy and the user's session-level settings decide whether a request is
+    approved, rejected or shown to a human. Create/fork replies omit `approvalPolicy`; no approval
+    service is required.
+  - `allow` — allow all. The plugin calls `approval.setPolicy(agent, "never")`, so the harness does
+    not request approval in the first place. If a request still reaches the waterfall, the plugin
+    returns `allowed-once` for sessions it owns. Create/fork replies report `approvalPolicy: "never"`.
+  - `deny` — deny all. The plugin calls `approval.setPolicy(agent, "ask")` so requests enter the
+    approval waterfall, then its highest-priority handler returns `rejected` for every request from
+    sessions it owns. Create/fork replies report `approvalPolicy: "ask"`.
+  - `allow`/`deny` write the session policy when a session is created/forked and do not change sessions
+    not created by this plugin. Switching back to `inherit` later does not automatically restore a
+    session-level policy already written; adjust that session in DSH if needed. If an explicit override
+    cannot be applied because the approval service or agent is unavailable, create/fork replies report
+    `approvalPolicyError`; `inherit` needs neither capability.
   - `approval.guardMutations` (off by default) is the human-in-the-loop bridge: while it is on,
     `file_write`, `file_edit`, `file_delete`, `file_move`, `shell_run` and `shell_start` are held before they run,
     published
     on `dsh://approvals`, and offered to a stateful 2025-era client as an MCP `elicitation/create` request.
     `approval_decide` (or answering the elicitation) releases the call; `approval.humanTimeoutMs` without an
-    answer answers **rejected**, so silence is never consent. This guards this endpoint's own mutating tools —
-    the harness's approval waterfall is forwarded to a browser peer and cannot be intercepted from a plugin.
+    answer answers **rejected**, so silence is never consent. This guards this endpoint's own mutating MCP tools;
+    approval requests raised by DSH Agent sessions are controlled separately by `approval.policy` above.
 
 - `file_write`, `shell_run`, and the background `shell_start`/`shell_kill` are the *caller's*
   actions, not the agent's. They run through the harness's own filesystem and shell services, so
@@ -1114,7 +1128,7 @@ key named, because a silently ignored typo means your override is not being appl
       shellTimeoutMs: 120000
       agentToolTimeoutMs: 120000
     approval:
-      policy: inherit        # inherit | allow
+      policy: inherit        # inherit | allow | deny
       guardMutations: false  # ask an MCP client before this plugin's writes/shell_run
       humanTimeoutMs: 120000 # how long guardMutations waits, then answers rejected
 ```
@@ -1229,7 +1243,7 @@ but a deployment can switch the capability off.
 | `shell_*` | `shell` | `shell_run` uses `run()` when present and `execute()` otherwise; background jobs need `start()` or `execute()` |
 | `dsh_tool_list` / `dsh_tool_call` | `tools` **and** `sessionController.resolveAgent` | `dsh_tool_call` auto-detects the host's tool-execution contract (single-call ≤0.1.7, batch on 0.2.2+); the allow-list is applied on top of the session's own policy |
 | money in usage replies | `costMeter` | a third-party price plugin (`dsh-cost-meter`); absent by default, and the reply says so |
-| `approval.policy: "allow"` | `approval` **and** a resolvable agent | absent service or agent means the create/fork reply reports `approvalPolicyError` |
+| `approval.policy: "allow"` or `"deny"` | `approval` **and** a resolvable agent | `inherit` needs neither; explicit overrides report `approvalPolicyError` if unavailable |
 | `http.mountOnWebServer` | `webServer` | the plugin waits for it and mounts; `dsh_info.mountNote` says while it is still waiting |
 
 ## Compatibility

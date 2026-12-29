@@ -493,18 +493,24 @@ describe('MCP Streamable HTTP endpoint', () => {
 
       // The endpoint's approval answerer would call this; here the test drives the
       // broker directly, which is the same call the answerer makes.
-      pending.push(broker.request({ sessionId: 'session-1', toolName: 'bash', reason: 'writes outside' }))
+      pending.push(broker.request({ sessionId: 'session-1', toolName: 'file_write', toolSource: 'plugin-mcp', reason: 'writes outside' }))
       const listed = await callTool(approvals.url, 'approval_list', { includeSettled: true })
-      const listedBody = JSON.parse(listed.text) as { pending: { approvalId: string }[]; settled: unknown[] }
+      const listedBody = JSON.parse(listed.text) as {
+        pending: { approvalId: string; toolName: string; toolSource: string }[]
+        settled: unknown[]
+        pluginGeneratedTools: string[]
+      }
       expect(listedBody.pending).toHaveLength(1)
+      expect(listedBody.pending[0]).toMatchObject({ toolName: 'file_write', toolSource: 'plugin-mcp' })
       expect(listedBody.settled).toEqual([])
+      expect(listedBody.pluginGeneratedTools).toEqual(['file_write', 'file_edit', 'file_delete', 'file_move', 'shell_run', 'shell_start'])
 
       // The resource reports the same queue, so a subscriber can read it.
       const read = await rpc(approvals.url, {
         jsonrpc: '2.0', id: 70, method: 'resources/read', params: { uri: 'dsh://approvals' },
       })
       const readBody = (await readJsonRpc(read, 70)) as { result?: { contents?: { text?: string }[] } }
-      expect(JSON.parse(readBody.result?.contents?.[0]?.text ?? '{}')).toMatchObject({ pending: [{ toolName: 'bash' }] })
+      expect(JSON.parse(readBody.result?.contents?.[0]?.text ?? '{}')).toMatchObject({ pending: [{ toolName: 'file_write', toolSource: 'plugin-mcp' }] })
 
       const decided = await callTool(approvals.url, 'approval_decide', {
         approvalId: listedBody.pending[0]?.approvalId,

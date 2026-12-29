@@ -1368,7 +1368,7 @@ export class DshDriver {
       agentPresets: this.agentPresetRegistry() !== undefined,
       permissionPresets: this.permissionPresetService() !== undefined,
       sandboxPolicy: this.sandboxMode() !== undefined,
-      // `approval.policy: "allow"` needs the approval service and a resolvable agent.
+      // Only explicit allow/deny overrides need the approval service and agent resolution.
       approval: this.approvalService() !== undefined,
       // Controller operations whose absence is version-dependent, not
       // configuration-dependent: a caller can tell "refused" from "unavailable".
@@ -1847,27 +1847,29 @@ export class DshDriver {
   }
 
   /**
-   * Apply `approval.policy: "allow"` to a session this plugin just created.
+   * Apply the configured approval policy to a session this plugin just created.
    *
-   * The harness owns the mechanism: switching the session's approval policy to
-   * `never` is the deterministic unattended stance, and the harness tells the
-   * agent about the switch. Nothing here fakes an approval answerer — the point is
-   * that a session driven by an external harness has no human to answer prompts.
+   * The harness owns the mechanism: `inherit` leaves it untouched; `never` means
+   * no approval prompt is required (all-allow); `ask` raises requests so this
+   * plugin's approval waterfall can reject them (all-deny).
    *
    * A failure is reported beside the session rather than failing the create: the
    * session exists and is usable, and the caller needs to know the policy did not
    * take effect.
    */
   private async applyApprovalPolicy(sessionId: string): Promise<{
-    approvalPolicy?: 'never'
+    approvalPolicy?: 'never' | 'ask'
     approvalPolicyError?: string
   }> {
-    if (this.config.approval.policy !== 'allow') return {}
+    const configuredPolicy = this.config.approval.policy
+    // Inherit is a true pass-through: do not resolve an agent, call setPolicy,
+    // or claim that this plugin changed the session's approval configuration.
+    if (configuredPolicy === 'inherit') return {}
     const approval = this.approvalService()
     if (approval === undefined) {
       return {
         approvalPolicyError:
-          'approval.policy is "allow" but this profile provides no approval service, so the session keeps the '
+          `approval.policy is "${configuredPolicy}" but this profile provides no approval service, so the session keeps the `
           + 'harness default',
       }
     }
@@ -1876,7 +1878,7 @@ export class DshDriver {
     if (typeof resolve !== 'function') {
       return {
         approvalPolicyError:
-          'approval.policy is "allow" but this harness cannot resolve a session agent, so the policy was not set',
+          `approval.policy is "${configuredPolicy}" but this harness cannot resolve a session agent, so the policy was not set`,
       }
     }
     try {
@@ -1884,16 +1886,17 @@ export class DshDriver {
       if (!('agent' in resolution)) {
         return {
           approvalPolicyError:
-            `approval.policy is "allow" but the session agent could not be resolved: `
+            `approval.policy is "${configuredPolicy}" but the session agent could not be resolved: `
             + `${resolution.error instanceof Error ? resolution.error.message : String(resolution.error)}`,
         }
       }
-      approval.setPolicy(resolution.agent, 'never')
-      return { approvalPolicy: 'never' }
+      const approvalPolicy = configuredPolicy === 'allow' ? 'never' : 'ask'
+      approval.setPolicy(resolution.agent, approvalPolicy)
+      return { approvalPolicy }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       this.log.warn('[dsh-mcp-server-pro] could not apply the approval policy to session %s: %s', sessionId, reason)
-      return { approvalPolicyError: `approval.policy is "allow" but switching it failed: ${reason}` }
+      return { approvalPolicyError: `approval.policy is "${configuredPolicy}" but switching it failed: ${reason}` }
     }
   }
 
@@ -3299,9 +3302,9 @@ export class DshDriver {
     model?: string
     /** Set when the session was created but its requested model was not applied. */
     modelSelectionError?: string
-    /** The session's approval policy, when `approval.policy: "allow"` applied it. */
-    approvalPolicy?: 'never'
-    /** Why `approval.policy: "allow"` could not be applied, if it could not. */
+    /** The harness approval policy applied by this plugin: never (allow) or ask (deny); absent for inherit. */
+    approvalPolicy?: 'never' | 'ask'
+    /** Why the configured approval policy could not be applied. */
     approvalPolicyError?: string
     /** The worktree created for the session and entered, when one was requested. */
     worktree?: WorktreeInfo
@@ -4700,7 +4703,7 @@ export class DshDriver {
     atSeq?: number
     atTurn?: number
     cwd?: string
-    approvalPolicy?: 'never'
+    approvalPolicy?: 'never' | 'ask'
     approvalPolicyError?: string
   }> {
     await this.assertSessionVisible(request.sessionId, 'session_fork')

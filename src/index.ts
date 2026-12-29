@@ -608,14 +608,12 @@ export function apply(ctx: Context, config: unknown): void {
     }
   }, 'dsh-mcp-server-pro endpoint')
 
-  // Registered unconditionally so the policy itself can change live: the handler
-  // is a pass-through unless the current policy is `allow` and the request
-  // belongs to a session this plugin started.
+  // The handler is a true pass-through in inherit mode; explicit allow/deny only
+  // intervene for sessions this plugin owns.
   ctx.effect(() => {
-    // Prepended: `approval.policy` is an explicit operator choice, so this answerer
-    // claims a request for a session it owns before a composition-level answerer
-    // (which in a headless run may deny it) can. For `allow` that is belt and braces
-    // — the policy is already switched to `never` — and for `human` it is the point.
+    // Prepended: when the operator explicitly chooses allow/deny, this answerer
+    // claims requests for sessions this plugin owns before a composition-level
+    // answerer can. Inherit deliberately calls next() unchanged.
     const off = eventsOf(ctx).on('approval/request', (...args: unknown[]) => {
       const request = args[0] as
         | {
@@ -628,7 +626,8 @@ export function apply(ctx: Context, config: unknown): void {
         }
         | undefined
       const next = args[1] as (() => unknown) | undefined
-      if (getConfig().approval.policy !== 'allow') return typeof next === 'function' ? next() : undefined
+      const policy = getConfig().approval.policy
+      if (policy === 'inherit') return typeof next === 'function' ? next() : undefined
       // `agent.id` is the SessionId the public `ApprovalRequestEvent` contract
       // declares, so it is read first. `agent.session.id` is the same value on
       // the shipped harness, but the published `Agent` declaration carries only
@@ -638,7 +637,7 @@ export function apply(ctx: Context, config: unknown): void {
       if (sessionId === undefined || !deps.driver.ownsSession(sessionId)) {
         return typeof next === 'function' ? next() : undefined
       }
-      return 'allowed-once'
+      return policy === 'allow' ? 'allowed-once' : 'rejected'
     })
     return () => {
       off()
@@ -648,16 +647,18 @@ export function apply(ctx: Context, config: unknown): void {
   if (entry.approval.guardMutations) {
     log.warn(
       '[dsh-mcp-server-pro] approval.guardMutations is on — this endpoint\'s own file_write, file_edit, file_delete, '
-      + 'file_move and shell_run calls are held for a connected MCP client to approve (approval_list / '
+      + 'file_move, shell_run and shell_start calls are held for a connected MCP client to approve (approval_list / '
       + `approval_decide, or an MCP elicitation on a stateful 2025-era session). ${entry.approval.humanTimeoutMs} `
       + 'ms without an answer answers rejected.',
     )
   }
 
-  if (entry.approval.policy === 'allow') {
+  if (entry.approval.policy !== 'inherit') {
     log.warn(
-      '[dsh-mcp-server-pro] approval.policy=allow — every approval request raised by a session this plugin '
-      + 'created is approved automatically. Set approval.policy=inherit to disable.',
+      `[dsh-mcp-server-pro] approval.policy=${entry.approval.policy} — sessions this plugin creates/forks are `
+      + (entry.approval.policy === 'allow'
+        ? 'set to harness policy "never" (approval prompts are bypassed).'
+        : 'set to harness policy "ask" and their approval requests are rejected by this plugin.'),
     )
   }
 }

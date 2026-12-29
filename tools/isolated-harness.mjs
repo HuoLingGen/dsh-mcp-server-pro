@@ -71,7 +71,7 @@ function parseArgs(argv) {
     }
     if (key === 'approval') {
       const approval = argv[index + 1]
-      if (!['inherit', 'allow', 'human'].includes(approval)) throw new Error('--approval must be inherit, allow or human')
+      if (!['inherit', 'allow', 'deny'].includes(approval)) throw new Error('--approval must be inherit, allow or deny')
       options.approval = approval
       index += 1
       continue

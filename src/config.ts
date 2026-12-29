@@ -190,29 +190,27 @@ export interface LimitsConfig {
 /** How sessions driven by this plugin answer harness approval requests. */
 export interface ApprovalConfig {
   /**
-   * - `inherit`: leave the harness policy untouched. Without a browser or other
-   *   answerer attached, approval-requiring tools fail closed.
+   * - `inherit`: do not touch the harness session policy or approval waterfall;
+   *   the DSH session's own user-configured policy remains authoritative.
    * - `allow`: switch every session this plugin creates (and every forked child)
-   *   to the harness's deterministic unattended stance (`never`), so an agent
-   *   driven from outside a browser does not stall on an approval prompt it has no
-   *   answerer for. The harness tells the agent about the switch; a session whose
-   *   agent cannot be resolved reports `approvalPolicyError` instead of silently
-   *   keeping the default.
+   *   to the harness's unattended stance (`never`), so approval prompts are bypassed.
+   * - `deny`: switch those sessions to `ask` and reject every approval request in
+   *   this plugin's highest-priority approval waterfall.
    */
-  policy: 'inherit' | 'allow'
+  policy: 'inherit' | 'allow' | 'deny'
   /**
    * Ask a connected MCP client's user before this plugin's own mutating tools run.
    *
-   * The harness's approval waterfall cannot be intercepted (it is dispatched to a
-   * browser peer), so the human-in-the-loop bridge guards the tools this endpoint
-   * executes itself: `file_write`, `file_edit`, `file_delete`, `file_move`,
+   * This is separate from `approval.policy`, which handles DSH Agent approval
+   * requests through the harness waterfall. This human-in-the-loop bridge guards
+   * the tools this endpoint executes itself: `file_write`, `file_edit`, `file_delete`, `file_move`,
    * `shell_run` and `shell_start` are held by `dsh://approvals`, offered to a stateful 2025-era client
    * as an MCP `elicitation/create` request, and released by `approval_decide`, an
    * elicitation answer, or the timeout — which **rejects**. Silence is never consent.
    */
   guardMutations: boolean
   /**
-   * How long `approval.policy: "human"` waits for a decision.
+   * Timeout for the separate per-tool human confirmation queue.
    *
    * The harness's own approval channel is a blocking waterfall, so this bound is
    * what keeps a client that vanished from stalling the turn forever.
@@ -234,7 +232,7 @@ export interface Config {
 }
 
 /** The approval policies a configuration may name. */
-export const APPROVAL_POLICIES = ['inherit', 'allow'] as const
+export const APPROVAL_POLICIES = ['inherit', 'allow', 'deny'] as const
 
 /** Raised when a config value cannot be normalized. */
 export class ConfigValidationError extends Error {
@@ -650,18 +648,18 @@ export const Config = Schema.object({
       .description('Default timeout for dsh_tool_call.'),
   }).description('Bounds on one external call.'),
   approval: Schema.object({
-    policy: Schema.union([Schema.const('inherit'), Schema.const('allow')])
+    policy: Schema.union([Schema.const('inherit'), Schema.const('allow'), Schema.const('deny')])
       .default(DEFAULT_APPROVAL.policy)
       .volatile()
       .description(
-        'How sessions this plugin starts answer approval requests. inherit leaves DSH policy alone; '
-        + 'allow approves them automatically; human holds each one for a connected MCP client to answer.',
+        'How sessions this plugin starts answer approval requests. inherit leaves the DSH session policy untouched; '
+        + 'allow sets never (approval prompts are bypassed); deny sets ask and rejects every approval request.',
       ),
     guardMutations: Schema.boolean().default(DEFAULT_APPROVAL.guardMutations).volatile()
       .description('Hold this endpoint\'s own mutating tools (file_write/edit/delete/move, shell_run) for a connected MCP client to approve; a timeout rejects.'),
     humanTimeoutMs: Schema.number().default(DEFAULT_APPROVAL.humanTimeoutMs).volatile()
       .description(
-        'How long approval.policy=human waits for an answer; a timeout answers rejected, never allowed.',
+        'How long the separate mutation-confirmation queue waits for an answer; a timeout answers rejected, never allowed.',
       ),
   }).description('Approval behaviour for plugin-started sessions.'),
 })

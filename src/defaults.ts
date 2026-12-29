@@ -134,7 +134,7 @@ export const DEFAULT_LIMITS = {
   agentToolTimeoutMs: 120_000,
 } as const satisfies LimitsConfig
 
-/** {@link ApprovalConfig} defaults: never widen the harness policy implicitly. */
+/** {@link ApprovalConfig} defaults: leave the DSH session's own approval policy untouched. */
 export const DEFAULT_APPROVAL = {
   policy: 'inherit',
   /** Off by default: an interactive guard changes what an agent-driven call does. */

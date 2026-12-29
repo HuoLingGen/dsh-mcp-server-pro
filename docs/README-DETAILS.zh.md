@@ -298,6 +298,11 @@ Claude Code。加上 `--channel`（或设 `DSH_MCP_SERVER_PRO_CHANNEL=1`），�
 
 ## 工具
 
+下表是本插件源码直接注册的 MCP 工具清单，不是运行时最终公开工具总数。实际 `tools/list` 会随工具组开关、
+Host capability、第三方插件注册和运行期间的 MCP 动态扩展而变化；通过 `dsh_tool_list` 获取的 Agent 工具目录
+也会随当前会话的 Agent scope 与用户配置动态变化。请以当前连接的 `tools/list` / `dsh_tool_list` 结果为准，
+不要把下表静态条目数当作固定上限。
+
 返回数据的工具（`dsh_info`、`session_list`、`session_usage`、`session_messages`、`file_list`、
 `workspace_list`）同时声明 output schema 并在文本块之外返回 `structuredContent`，支持结构化输出的客户端
 可以直接读对象，不必从文本里解析 JSON。
@@ -336,8 +341,8 @@ Claude Code。加上 `--channel`（或设 `DSH_MCP_SERVER_PRO_CHANNEL=1`），�
 | `subagent_tree` | 某个会话派生的会话，即 DSH Subagent 面板渲染的树：每个子项的 `id`、`createdAt`、`mode`（one-shot/external/continuable/unknown）以及有的话 `label`。带 `includeDescendants` 时还会返回整棵子树，每行带 `parentId` 与 `depth`；读不出来的子项带 `reason`（`corrupt`/`unsupported`/`unavailable`）出现而不是被丢掉。只读；`session.scope` 作用于父会话。 |
 | `skill_list` | DSH agent 可加载的指令库（harness 报告的形态）：每个技能的 `name`、`description`、`whenToUse`、`provider`、`source`（project/user/runtime/bundled）、模型/用户可调用性，以及它是文件时的 `path`。`cwd` 选择 project 作用域的 provider，因此同一实例可在不同 checkout 提供不同技能；`sessionId` 通过该会话的 agent preset 读取（shipped preset 自带的 bundled 技能就在这里，只读 host 目录会少看到）；`complete: false` 表示还有 provider 在加载、列表不完整。只读。`session.scope` 为 `"owned"` 时拒绝，因为该目录属于实例而不属于某个会话。 |
 | `skill_read` | 读取单个技能的完整定义（含指令正文）——与 DSH agent 加载的是同一份文本，调用方因此可以遵循用户自己的项目约定而不是另起一套。给出 `skill_list` 里的精确 `name`；`sessionId` 通过该会话的 preset 读取，`cwd` 选择 project 作用域。正文由 `maxChars` 限制（默认 32 KiB，最大 128 KiB），被截断时标 `textTruncated`。只读。`session.scope` 为 `"owned"` 时拒绝。 |
-| `approval_list` | 当前阻塞着某一轮的审批请求，最旧在前——要回答的 `approvalId`、发起它的 `sessionId`/`toolName`、harness 的 `reason`（有本地化 `displayReason` 时一并给出）、`createdAt`，以及到点将被答为 `rejected` 的 `expiresAt`。仅当 `approval.policy` 为 `"human"` 时有内容；正是该设置把本端点创建的会话的审批路由给已连接客户端而不是自行决定。`includeSettled` 还会返回最近的决定及作答方（`tool`、`elicitation`、`timeout`、`cancelled`），便于审计。同一队列也以 `dsh://approvals` 资源发布，客户端可订阅以便在需要作答时收到通知。只读。 |
-| `approval_decide` | 像人点「允许/拒绝」一样回答一个待决审批：`decision: "allow"` 放行本次，`"reject"` 拒绝，可选 `reason` 随结算一并记录。已不在待决状态的 id（超时、轮次取消、或另一个客户端已答）返回 `decided: false` 并说明原因，而不是报错——竞态不算失败。需要 `approval.policy: "human"`。 |
+| `approval_list` | 当前由本插件的变更审批门挂起的请求，最旧在前——包括 `approvalId`、`sessionId`、`toolName`、`toolSource`、原因与时间。`toolSource: "plugin-mcp"` 表示由本插件生成并直接执行的 MCP 工具。`pluginGeneratedTools` 明确列出本插件可挂起审批的六个工具：`file_write`、`file_edit`、`file_delete`、`file_move`、`shell_run`、`shell_start`。`includeSettled` 还会返回最近决定及作答方，便于审计。同一队列也以 `dsh://approvals` 资源发布。只读。 |
+| `approval_decide` | 像人点「允许/拒绝」一样回答一个待决的本插件 MCP 工具审批：`decision: "allow"` 放行本次，`"reject"` 拒绝，可选 `reason` 随结算一并记录。已不在待决状态的 id 返回 `decided: false`。需要 `approval.guardMutations: true`。 |
 | `schedule_create` | 创建一个 **Host 级** 定时任务：harness 会在每次触发时把指令投递到某个会话，无论本端点或任何客户端是否在线。时必须且只能给出一种形式——`rrule`（一行 `DTSTART` 加一行 `RRULE`，即 DSH「自动化」页面写出的 RFC 5545 子集，例如 `"DTSTART;TZID=Asia/Singapore:20260901T080000\nRRULE:FREQ=DAILY;COUNT=3"`）、`afterSeconds`（从现在起 N 秒后执行一次）、或 `everySeconds`（固定间隔）。`target` 决定投递落点：`"session"` 更新一个已有会话（需要 `sessionId`）、`"new_once"` 首次投递时新建一个会话并复用、`"new"` 每次投递都新建会话；后两种可带 `cwd` 与 `agentPreset`。给了 `sessionId` 时默认 `"session"`，否则默认 `"new"`。返回存下的任务，含生成的 id、`scheduledAt`、`status` 与具体时间形态字段。任务属于 Host 记录而不是会话记录，因此当 `session.scope` 为 `"owned"` 时整个 schedule 面会被拒绝。 |
 | `schedule_list` | Host 定时任务的一页，活动任务按下次触发时间在前，暂停/已结束的在后。`active: true` 只留活动任务，`false` 只留暂停与已结束的；不传则返回全部。`limit` 为 1–200（默认 20），`offset` 用于跳过。每行含任务 `id`、`title`、`prompt`、时间形态字段、`scheduledAt`、`status`、`target`，以及触发过之后的最近一次投递。列出的是任何会话创建的任务；`session.scope` 为 `"owned"` 时拒绝。 |
 | `schedule_view` | 按 `scheduleId` 读一个 Host 定时任务，字段与 `schedule_list` 相同并附投递目标细节。已不存在的 id 返回 `{ "found": false, "id": ... }` 而不是报错，清理循环因此保持幂等。`session.scope` 为 `"owned"` 时拒绝。 |
@@ -484,7 +489,7 @@ profile 能读 session projection 时，`session_status` 会报 `workingDirector
 
 MCP 服务无法主动调用客户端，所以「有什么变了」只能以资源通知的形式送出去。本端点把同一套变更 feed 发布到
 两种标准的推送通道上，而且每条通知都**不携带负载**：它只点名一个合成资源，客户端再去读那个资源拿 JSON。
-这件事没有新增任何工具——工具面是上面表格里的 56 个——推送也没有配置键：它始终开启，且在无人订阅时
+这件事没有新增任何工具——上面的工具表是本插件源码静态注册清单的快照；运行时最终公开的工具集合还受配置开关、Host capability、其他插件注册以及 MCP 动态扩展影响，数量和名称都可能变化，不能把静态快照当作运行时总数。推送也没有配置键：它始终开启，且在无人订阅时
 零成本。
 
 | 客户端时代 | 握手 | 服务端→客户端通道 | 如何请求推送 |
@@ -789,18 +794,24 @@ token 数字不受影响。钱覆盖会话内每一次 LLM 调用，而 token �
   日志），但它的**发现面**比会话工具更大：`session_usage` 加 `all: true` 时，即使 `tools.session`
   是关的，也能列出每个会话的 id、`cwd` 和花费。如果你关掉会话工具是为了不让调用方碰这个实例，请把
   `tools.usage` 一起关掉。
-- `approval.policy` 决定 DSH agent 想做一件本该问人的事时怎么办：
-  - `inherit`（默认）—— 插件不参与应答。没有浏览器接进来时，需要审批的工具会解析为
-    `unavailable`，即 agent 的动作**失败关闭**。
-  - `allow` —— 通过 approval 服务把**本插件创建的**每个会话（以及 fork 出的子会话）切到 harness
-    的无人值守策略（`never`），harness 会把这次切换告知 agent；非本插件创建的会话保持你的策略，
-    你手动操作的会话不受影响。这是让无人值守的 agent 任务能跑通的前提，也确实实质性地扩大了
-    agent 可执行的范围。创建/fork 的回复会带 `approvalPolicy: "never"`，切换失败则带
-  - `approval.guardMutations`（默认关闭）即人在回路桥：开启后 `file_write`、`file_edit`、`file_delete`、
+- `approval.policy` 决定本插件是否干预 DSH 审批，只对**本插件创建或 fork 的会话**生效：
+  - `inherit`（默认）—— 继承。插件完全不干预：创建/fork 时不调用 `approval.setPolicy()`，审批
+    waterfall 中也直接调用 `next()`，由 DSH 会话层原有策略和用户设置决定是否批准、拒绝或继续询问。
+    创建/fork 回复不包含 `approvalPolicy`，也不会因为缺少 approval 服务而报错。
+  - `allow` —— 全通过。插件通过 `approval.setPolicy(agent, "never")` 将会话切换为 harness
+    无需审批的模式，因此通常不会产生审批请求。若请求仍进入 waterfall，插件对自己拥有的会话返回
+    `allowed-once`。创建/fork 回复带 `approvalPolicy: "never"`。
+  - `deny` —— 全不通过。插件通过 `approval.setPolicy(agent, "ask")` 确保审批请求进入 waterfall，
+    再由插件优先级最高的处理器对自己拥有的会话返回 `rejected`。创建/fork 回复带
+    `approvalPolicy: "ask"`。
+  - `allow`/`deny` 在创建/fork 时写入会话策略，不改变非本插件创建的会话。之后切回 `inherit` 不会自动
+    还原已经写入的会话层策略；如需恢复，请在 DSH 会话层手动调整。若显式干预模式下 approval 服务缺失或
+    agent 无法解析，创建/fork 回复会带 `approvalPolicyError`；`inherit` 不需要这些能力。
+- `approval.guardMutations`（默认关闭）即人在回路桥：开启后 `file_write`、`file_edit`、`file_delete`、
     `file_move`、`shell_run`、`shell_start` 在执行前挂起，发布到 `dsh://approvals`，并向有状态 2025 版客户端发 MCP
     `elicitation/create`；由 `approval_decide`（或回答 elicitation）放行；`approval.humanTimeoutMs` 内无人作答则
-    答 **rejected**——沉默绝不等于同意。它守的是本端点自己的变更类工具；harness 的审批 waterfall 转发给浏览器
-    peer，插件无法拦截。
+    答 **rejected**——沉默绝不等于同意。它守的是本端点直接执行的变更类 MCP 工具；DSH Agent 会话自身的
+    审批由上面的 `approval.policy` 独立控制。
 
 - `file_write`、`shell_run` 以及后台的 `shell_start`/`shell_kill` 都是**调用方**的动作，不是
   agent 的。它们走 harness 自己的文件系统与 shell 服务，所以这个 DSH 实例配置的沙箱和策略照样生效。
@@ -974,7 +985,7 @@ node ~/.dsh/profiles/desktop/node_modules/dsh-mcp-server-pro/scripts/smoke.mjs \
       shellTimeoutMs: 120000
       agentToolTimeoutMs: 120000
     approval:
-      policy: inherit        # inherit | allow
+      policy: inherit        # inherit | allow | deny
       guardMutations: false  # 本插件的写操作/shell_run 先让 MCP 客户端确认
       humanTimeoutMs: 120000 # guardMutations 的等待上限，超时按拒绝处理
 ```
@@ -1071,7 +1082,7 @@ profile 推导同一份映射；不过配置 profile 的人应当能在一处读
 | `shell_*` | `shell` | `shell_run` 有 `run()` 用 `run()`、否则 `execute()`；后台任务需要 `start()` 或 `execute()` |
 | `dsh_tool_list` / `dsh_tool_call` | `tools` **且** `sessionController.resolveAgent` | `dsh_tool_call` 会自动识别宿主的工具执行契约（≤0.1.7 的单调用、0.2.2+ 的批量）；allow-list 叠加在会话自身策略之上 |
 | 用量里的金额 | `costMeter` | 第三方价格插件（`dsh-cost-meter`）；默认没有，回复会说明 |
-| `approval.policy: "allow"` | `approval` **且** 能解析出 agent | 缺失时 create/fork 回复带 `approvalPolicyError` |
+| `approval.policy: "allow"` 或 `"deny"` | `approval` **且** 能解析出 agent | `inherit` 不需要这些能力；显式覆盖失败时 create/fork 回复带 `approvalPolicyError` |
 | `http.mountOnWebServer` | `webServer` | 插件等待它出现再挂载；等待期间 `dsh_info.mountNote` 会说明 |
 
 ## 兼容性

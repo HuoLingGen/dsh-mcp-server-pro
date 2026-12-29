@@ -177,6 +177,10 @@ describe('Config, as the harness reads it', () => {
     }
   })
 
+  it('keeps inherit as a real selectable policy', () => {
+    expect(resolve({ approval: { policy: 'inherit' } }).approval.policy).toBe('inherit')
+  })
+
   it('refuses a value the plugin could not serve', () => {
     expect(() => resolve({ http: { port: 'not-a-port' } })).toThrow()
     expect(() => resolve({ approval: { policy: 'maybe' } })).toThrow()

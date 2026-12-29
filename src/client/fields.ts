@@ -177,6 +177,7 @@ export const GROUPS: readonly GroupSpec[] = [
         options: [
           { value: 'inherit', label: 'field.approval.policy.inherit' },
           { value: 'allow', label: 'field.approval.policy.allow' },
+          { value: 'deny', label: 'field.approval.policy.deny' },
         ],
       },
       {

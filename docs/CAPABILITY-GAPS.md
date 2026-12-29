@@ -1,6 +1,6 @@
 # Capability gaps: what DSH can do that `dsh-mcp-server-pro` cannot reach
 
-**Question.** `dsh-mcp-server-pro` exposes a running DeepSeek Harness as an MCP server with **56 tools** today.
+**Question.** `dsh-mcp-server-pro` exposes a running DeepSeek Harness as an MCP server. The tool catalog is dynamic: this document's source-level tool count is only a dated snapshot of this plugin's own registrations, not a promise about the final runtime `tools/list` result. Host capabilities, config toggles, third-party plugins and runtime MCP registrations can add or remove entries.
 The author wants to know exactly what is missing, what is worth adding, and what should never be added.
 
 **Artifacts**
@@ -639,7 +639,7 @@ author chose specificity over generality.
 
 | Measure | Value |
 | --- | --- |
-| MCP tools registered on 0.1.5-rc.1 | 12 (56 as of plugin 0.60.0) |
+| Plugin-owned MCP tools directly registered in this source snapshot | 56 source-level registrations; not the final runtime public catalog (which is dynamic) |
 | Host services in the 015 catalog | 71 (`grep '^    key: ' api-catalog.ts`) |
 | Host services in the 0.1.7-rc.2 catalog | 89 (20 added, 2 removed) |
 | Public methods across all 015 services | 401 |

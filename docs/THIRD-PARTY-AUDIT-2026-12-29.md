@@ -56,15 +56,15 @@
 - 证据位置：`src/defaults.ts`：`DEFAULT_TOOLS.shell=true`、`agentTools=true`；`DEFAULT_SESSION.scope='all'`；`DEFAULT_APPROVAL.guardMutations=false`。
 - 影响：持有 bearer token 的客户端，在对应工具组启用且 DSH 服务允许的情况下，可以触达该 DSH 实例的全部会话，并调用文件、shell 与 allow-list 内的 Agent 工具。它不是绕过 DSH sandbox 的漏洞，但 token 持有人所获得的权限面较大。
 - 判断：默认值显然偏向“本机管理员便利与向后兼容”，不是面向不可信远程客户端的安全基线。
-- 建议：远程/共享 token 部署至少设 `session.scope=owned`、开启 `approval.guardMutations`，按需关闭 `tools.shell` 或缩小 `agentTools.allow`；如要改变默认值，必须先评估历史配置迁移与兼容性，不建议在本轮直接破坏默认行为。
+- 决策：保留当前本机管理员便利默认值，不因抽象的最小权限原则而关闭现有能力。远程/共享 token 部署可按具体威胁模型主动设 `session.scope=owned`、开启 `approval.guardMutations`，按需关闭 `tools.shell` 或缩小 `agentTools.allow`；这些是可选部署策略，不是要求所有用户接受的默认限制。
 
-### F-03：支持 URL 查询参数传递 bearer token
+### F-03：支持 URL 查询参数传递 bearer token（保留的兼容能力）
 
-- 严重性：**中（部署相关）**
+- 严重性：**低到中（部署与日志配置相关，不是认证绕过）**
 - 证据位置：`src/mcp/http.ts:310-316, 838`；`src/mcp/token.ts:174-185`；事件 owner 也从查询参数读取 token：`src/mcp/events.ts:846-852`。
 - 影响：`?token=` 便于不能设置 Authorization header 的客户端连接，但 URL 可能进入代理访问日志、浏览器历史、监控追踪、复制链接记录等位置，增加凭据泄露面。
-- 判断：这是明确的兼容性设计，不应误报为认证绕过；问题在于长期保留 URL 凭据入口的运维风险。
-- 建议：保留兼容性但在文档中强烈优先使用 `Authorization: Bearer`；考虑提供配置开关禁用 query token，并在日志层确保 URL 查询串脱敏。
+- 判断：这是明确的本机管理员便利与向后兼容设计，不是认证绕过。不得因为一般性的 URL 凭据风险而移除能力或默认关闭；尤其不能把“更严格”自动等同于“更正确”。
+- 处理：继续同时支持 `Authorization: Bearer` 和 `?token=`，不新增默认禁用开关。能设置请求头的客户端可优先使用 header；必须使用 query 的客户端继续可用。部署者应控制反向代理访问日志、浏览器历史与 URL 分享范围，且服务端不得把完整查询串写入日志。
 
 ### F-04：会话所有权记录依赖本地持久文件，写入失败会降级为进程内所有权
 
@@ -142,8 +142,39 @@ OAuth 专项改动已通过当前本地全量验证，仍待提交；未执行�
 | `git diff --check` | 通过 |
 | shell_start 审批回归 | 通过 |
 | `pnpm build` | 通过：服务端与客户端 bundle 完成 |
-| `node tools/check-docs.mjs` | 通过：56 工具、35 配置键、中英文 README 对齐 |
+| `node tools/check-docs.mjs` | 通过：源码静态工具定义与 35 配置键检查、中英文 README 对齐；该静态计数不代表运行时公开工具总数 |
 | OAuth 专项变更 Git 提交 | 尚未提交 |
+
+## 10. 审批策略与插件自有 MCP 工具清单（追加）
+
+### 10.1 默认审批策略
+
+- `approval.policy` 的用户界面必须是三选项：`inherit`（默认）、`allow`（全通过）与 `deny`（全不通过）。`inherit` 是严格透传，不调用 `approval.setPolicy()`，也不在审批 waterfall 中截断；`allow` 使用 `setPolicy(agent, 'never')` 使 Harness 不再要求审批，若请求仍到达 waterfall 则返回 `allowed-once`；`deny` 使用 `setPolicy(agent, 'ask')`，再由插件优先级最高的 waterfall 处理器返回 `rejected`。旧配置中的 `inherit` 必须原样保留。
+- `inherit` 不触碰会话层策略，审批事件继续交给 DSH 原始 waterfall；`allow` 在创建/fork 时将本插件会话设为 harness `never`，表示会话层不再要求审批（并非等到请求发生后逐项批准）；`deny` 在创建/fork 时将其设为 `ask`，并由插件优先级最高的 `approval/request` waterfall 对本插件拥有的会话直接返回 `rejected`。显式干预只作用于本插件创建/fork 的会话，不影响用户其他 DSH 会话。切换回 `inherit` 不会自动恢复此前已写入的会话层策略。
+- `approval.guardMutations` 是另一项独立功能：控制本插件直接执行的文件/Shell MCP 工具是否必须经过 MCP 客户端人工确认。它不是 `approval.policy` 的第三种模式。
+
+### 10.2 本插件生成并直接注册的 MCP 工具
+
+以下名称是本插件在本次审计源码快照中通过 `server.registerTool()` 直接注册的工具，不是 DSH Host/Agent 原生工具。它只是本插件自身的静态注册清单快照，不是最终公开工具总数，也不构成固定上限。运行时 `tools/list` 还会受工具组开关与 Host capability 过滤；第三方插件可注册额外工具，MCP/Host 也可能在运行期间动态增加、移除或扩展清单。审计报告必须以运行时 `tools/list` / `dsh_tool_list` 的带时间戳快照记录实际公开结果，并区分工具来源。
+
+| 工具组 | 插件生成的 MCP 工具 |
+|---|---|
+| Endpoint | `dsh_info` |
+| Workspace | `workspace_create`, `workspace_list`, `workspace_delete`, `workspace_rename`, `session_move`, `session_reorder` |
+| Session | `session_create`, `worktree_create`, `worktree_restore`, `session_list`, `session_search`, `session_status`, `session_fork`, `session_rename`, `session_set_model`, `session_prompt`, `session_messages`, `session_queue`, `session_tool_result`, `session_cancel`, `session_archive`, `session_unarchive`, `session_pin`, `session_unpin`, `session_command_list`, `session_command`, `session_goal` |
+| Schedule | `schedule_create`, `schedule_list`, `schedule_view`, `schedule_edit` |
+| Forge | `forge_changes`, `forge_local_diff`, `forge_branches` |
+| Agent/Skills/Approval | `agent_list`, `subagent_tree`, `skill_list`, `skill_read`, `approval_list`, `approval_decide` |
+| Usage | `session_usage` |
+| Files | `file_read`, `file_read_image`, `file_write`, `file_list`, `file_edit`, `file_delete`, `file_move` |
+| Shell | `shell_run`, `shell_start`, `shell_output`, `shell_kill`, `shell_list` |
+| Direct Agent bridge | `dsh_tool_list`, `dsh_tool_call` |
+
+### 10.3 审批队列中的插件工具标识
+
+- `approval_list` 增加 `pluginGeneratedTools`，明确列出由本插件生成、且可被 `approval.guardMutations` 挂起的六个工具：`file_write`、`file_edit`、`file_delete`、`file_move`、`shell_run`、`shell_start`。
+- 每条审批记录增加 `toolSource`。`plugin-mcp` 表示本插件生成并直接执行的 MCP 工具；`unknown` 表示旧调用方未提供来源。DSH Agent 的审批 waterfall 单独由 `approval.policy` 处理，不混入本插件直接执行的 MCP 工具队列。
+- DSH Agent 的 `approval/request` waterfall 由 `approval.policy` 全通过/全不通过策略处理，不会伪装成 `approval_list` 中的本插件直接执行请求。
 
 **审计结论不是“全部安全”或“全部完成”。** 当前可以确认一项策略覆盖缺口已修复并通过类型检查；仍需在不受子进程限制的环境执行测试，随后才能决定是否提交。其余发现已按“已证实风险 / 部署风险 / 待验证风险”区分。
 

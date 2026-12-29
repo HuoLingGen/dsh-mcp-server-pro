@@ -1363,9 +1363,8 @@ async function listChecks() {
       )
     }
     sessionId = created.sessionId
-    // `approval.policy` is a security posture, so the reply must say which stance the
-    // session actually got: "allow" switches it to the harness's unattended mode, and a
-    // profile where that is impossible must explain rather than silently inherit.
+    // `approval.policy` has three modes: inherit leaves the harness untouched,
+    // allow sets `never`, and deny sets `ask` plus a rejecting waterfall handler.
     const approvalInfo = await callTool('dsh_info')
     if (approvalInfo.config?.approval === 'allow') {
       check(
@@ -1373,11 +1372,17 @@ async function listChecks() {
         'approval.policy allow makes the session unattended, or says why it could not',
         created.approvalPolicy ?? created.approvalPolicyError?.slice(0, 50),
       )
+    } else if (approvalInfo.config?.approval === 'deny') {
+      check(
+        created.approvalPolicy === 'ask' || typeof created.approvalPolicyError === 'string',
+        'approval.policy deny makes the session ask and the plugin rejects approval requests, or explains why it could not',
+        created.approvalPolicy ?? created.approvalPolicyError?.slice(0, 50),
+      )
     } else {
       check(
-        created.approvalPolicy === undefined,
-        'approval.policy inherit leaves the session on the harness default',
-        String(created.approvalPolicy),
+        created.approvalPolicy === undefined && created.approvalPolicyError === undefined,
+        'approval.policy inherit leaves the session approval policy untouched',
+        String(created.approvalPolicy ?? 'not overridden'),
       )
     }
     const unknownCwd = await callTool('session_list', { cwd: '/tmp/dsh-mcp-server-pro-not-a-workspace', limit: 5 })
