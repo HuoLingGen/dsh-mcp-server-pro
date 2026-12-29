@@ -29,6 +29,15 @@
 
 本轮只执行只读查询/渲染，没有对工程时间线进行编辑、删除或导出。
 
+## 2026-12-29 后续隔离写测试可行性检查
+
+- 重新调用当前会话的 `dsh_tool_list`，完整枚举了当前可见的 `mcp__editroom__*` 工具及参数 schema。
+- 当前工具集中有 `add_clip`、`add_title`、`add_solid`、`import_media`、`set_sequence`、`delete_clips` 等会修改工程或媒体库的操作；但没有 `new_project`、`create_project`、`open_project`、`duplicate_project` 或 `save_as` 之类可建立/切换到隔离工程的工具。
+- `save_project` 的描述明确为“保存 active project if it already has a file path”，不能用来为当前无路径的 Untitled 工程建立安全副本。
+- 再次只读调用 `mcp__editroom__get_project`，确认当前活动工程仍为 `Untitled`，1920×1080、30 FPS、5 秒，V1 上有一个从 0 到 5 秒的 PNG 片段；本次没有改变其状态。
+- 因此，当前没有经工具 schema 证明的安全隔离路径。为了不污染用户现有 Untitled 工程，也不误删/覆盖现有素材，本轮没有调用任何写操作，也没有尝试用 `add_clip`/`add_title` 后再 undo 充当隔离测试。
+- 下一步解除阻塞的条件：editroom 提供可验证的新建/打开/另存为能力，或用户明确提供一个可丢弃的测试工程并确认可在其中写入。满足其一后，才执行最小写入、回读、保存/重开验证。
+
 ## 根因与源码修复
 
 `src/dsh/driver.ts` 的 `isAgentToolAllowed()` 原先只通过 `name.startsWith('local@')` 识别插件工具。新版 DSH 将已挂载 MCP 工具命名为 `mcp__<server>__<tool>`，导致这些工具未进入插件工具权限分支，而被当作内置工具按 allowlist 过滤。
