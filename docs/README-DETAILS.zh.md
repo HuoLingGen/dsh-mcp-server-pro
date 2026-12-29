@@ -796,7 +796,7 @@ token 数字不受影响。钱覆盖会话内每一次 LLM 调用，而 token �
     你手动操作的会话不受影响。这是让无人值守的 agent 任务能跑通的前提，也确实实质性地扩大了
     agent 可执行的范围。创建/fork 的回复会带 `approvalPolicy: "never"`，切换失败则带
   - `approval.guardMutations`（默认关闭）即人在回路桥：开启后 `file_write`、`file_edit`、`file_delete`、
-    `file_move`、`shell_run` 在执行前挂起，发布到 `dsh://approvals`，并向有状态 2025 版客户端发 MCP
+    `file_move`、`shell_run`、`shell_start` 在执行前挂起，发布到 `dsh://approvals`，并向有状态 2025 版客户端发 MCP
     `elicitation/create`；由 `approval_decide`（或回答 elicitation）放行；`approval.humanTimeoutMs` 内无人作答则
     答 **rejected**——沉默绝不等于同意。它守的是本端点自己的变更类工具；harness 的审批 waterfall 转发给浏览器
     peer，插件无法拦截。

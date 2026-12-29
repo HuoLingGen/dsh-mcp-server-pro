@@ -205,8 +205,8 @@ export interface ApprovalConfig {
    *
    * The harness's approval waterfall cannot be intercepted (it is dispatched to a
    * browser peer), so the human-in-the-loop bridge guards the tools this endpoint
-   * executes itself: `file_write`, `file_edit`, `file_delete`, `file_move` and
-   * `shell_run` are held by `dsh://approvals`, offered to a stateful 2025-era client
+   * executes itself: `file_write`, `file_edit`, `file_delete`, `file_move`,
+   * `shell_run` and `shell_start` are held by `dsh://approvals`, offered to a stateful 2025-era client
    * as an MCP `elicitation/create` request, and released by `approval_decide`, an
    * elicitation answer, or the timeout — which **rejects**. Silence is never consent.
    */

@@ -565,6 +565,37 @@ describe('MCP Streamable HTTP endpoint', () => {
     }
   })
 
+  it('holds background shell_start behind the mutation approval gate', async () => {
+    const broker = new ApprovalBroker({
+      log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+      timeoutMs: () => 30_000,
+    })
+    const guarded = testConfig()
+    guarded.approval.guardMutations = true
+    guarded.approval.humanTimeoutMs = 30_000
+    const started: string[] = []
+    const endpoint = await boot(stubDriver({
+      startShellJob: async ({ command }) => {
+        started.push(command)
+        return { jobId: 'shell-guarded-1', command, status: 'running', startedAt: 0, exitCode: null, signal: null, pendingBytes: 0 }
+      },
+    }), guarded, { approvals: broker })
+    try {
+      const call = callTool(endpoint.url, 'shell_start', { command: 'write-something' })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      const pending = broker.pendingApprovals()
+      expect(pending).toHaveLength(1)
+      expect(pending[0]).toMatchObject({ toolName: 'shell_start' })
+      expect(started).toEqual([])
+      broker.decide(pending[0]!.approvalId, 'allow')
+      expect((await call).isError).toBe(false)
+      expect(started).toEqual(['write-something'])
+    } finally {
+      broker.dispose()
+      await endpoint.stop()
+    }
+  })
+
   it('reports a harness failure as a tool error, not a transport error', async () => {
     const failing = await boot(
       stubDriver({

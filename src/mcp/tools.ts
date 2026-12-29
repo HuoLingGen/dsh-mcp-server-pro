@@ -2533,11 +2533,17 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         }),
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       },
-      guard('shell_start', log, async (args) => ok(await driver.startShellJob({
-        command: args.command,
-        ...(args.cwd === undefined ? {} : { cwd: args.cwd }),
-        ...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }),
-      }))),
+      guard('shell_start', log, async (args) => {
+        // A background process has the same write authority as shell_run. Keep
+        // it behind the same human approval gate; otherwise shell_start is an
+        // easy bypass whenever guardMutations is enabled.
+        await confirmMutation('shell_start', undefined)
+        return ok(await driver.startShellJob({
+          command: args.command,
+          ...(args.cwd === undefined ? {} : { cwd: args.cwd }),
+          ...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }),
+        }))
+      }),
     )
 
     server.registerTool(

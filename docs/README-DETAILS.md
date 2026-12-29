@@ -920,7 +920,8 @@ draws a warning at boot, and a generated one is 43 characters of CSPRNG output.
     real widening of what the agent may execute. The create/fork reply reports
     `approvalPolicy: "never"`, or `approvalPolicyError` when the switch could not be made.
   - `approval.guardMutations` (off by default) is the human-in-the-loop bridge: while it is on,
-    `file_write`, `file_edit`, `file_delete`, `file_move` and `shell_run` are held before they run, published
+    `file_write`, `file_edit`, `file_delete`, `file_move`, `shell_run` and `shell_start` are held before they run,
+    published
     on `dsh://approvals`, and offered to a stateful 2025-era client as an MCP `elicitation/create` request.
     `approval_decide` (or answering the elicitation) releases the call; `approval.humanTimeoutMs` without an
     answer answers **rejected**, so silence is never consent. This guards this endpoint's own mutating tools —

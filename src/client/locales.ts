@@ -167,7 +167,7 @@ export const zh: Record<string, string> = {
   'field.approval.policy.inherit': '继承 DSH 权限设置',
   'field.approval.policy.allow': '自动批准本插件创建的会话',
   'field.approval.guardMutations': '让 MCP 客户端确认本插件的写操作',
-  'field.approval.guardMutations.hint': '开启后 file_write / file_edit / file_delete / file_move / shell_run 会先挂起等人确认；超时按拒绝处理。',
+  'field.approval.guardMutations.hint': '开启后 file_write / file_edit / file_delete / file_move / shell_run / shell_start 会先挂起等人确认；超时按拒绝处理。',
   'field.approval.humanTimeoutMs': '人工审批超时（毫秒）',
   'field.approval.humanTimeoutMs.hint': '超时按拒绝处理：人在回路的失败方向必须是拒绝，不能是静默放行。',
 
