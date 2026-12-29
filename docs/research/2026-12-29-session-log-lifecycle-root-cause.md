@@ -57,7 +57,16 @@ Confirmed from current code and installed Cordis type declarations:
 
 Important correction: **`session/end-seed` is not a shutdown marker**. The DSH runtime documentation states that only Session construction and fork-seed construction create it, and that it is not a liveness signal. Its presence or absence must not be used to infer whether the main process exited cleanly.
 
-Windows Application Error records in the last 24 hours contained no matching DeepSeek Harness crash record. This does not rule out a normal quit, forced termination, power loss, or a crash without a matching event. DSH application logs were not found in the searched data-root log locations. Therefore the exact shutdown cause for the two open-tail examples remains unproven.
+The installed DSH runtime source confirms the normal shutdown chain:
+
+- The Desktop host's normal quit path calls `backend.close()`; its primary-runtime host sends a `shutdown` message and awaits `running.shutdown.shutdown(0)`.
+- `runProfile` implements that shutdown by awaiting `app.current?.fiber.dispose()`.
+- Cordis fiber unloading awaits asynchronous effect disposers.
+- The process-shutdown controller has a 5,000 ms grace limit; if disposal does not finish in time, it can force process exit. SIGTERM also enters the disposal path, while a hard kill/power loss cannot run it.
+
+Therefore a normal DSH quit is designed to run the new trace disposer, but an unfinished or timed-out disposer can still leave an open tail. Before this change, the plugin had no finalizer that closed an idle external batch, so a normal shutdown could persist all tool results yet leave the enclosing step/turn unclosed. This is a credible mechanism for the two old open-tail examples, but their exact exit cause is still not proven.
+
+Windows Application Error records in the last 24 hours contained no matching DeepSeek Harness crash record. This does not rule out a normal quit, forced termination, power loss, or a crash without a matching event. DSH application logs were not found in the searched data-root log locations.
 
 ## Current code changes
 
@@ -80,5 +89,5 @@ Windows Application Error records in the last 24 hours contained no matching Dee
 1. Run static typecheck/build only; do not run Vitest without renewed authorization.
 2. Review the async disposal implementation and commit the source plus this report.
 3. Verify after the next normal DSH/plugin restart that multiple sequential MCP tool calls remain in a shared external batch instead of closing one by one. This requires live observation; do not claim it is verified before observing a new session.
-4. Separately verify graceful DSH shutdown invokes Cordis plugin disposal. A hard process kill cannot run async cleanup; startup recovery remains the fallback.
+4. Live-verify the new trace disposer during a normal DSH shutdown and confirm its flush completes inside the 5-second process grace window. A hard process kill cannot run async cleanup; startup recovery remains the fallback.
 5. Revisit old open-tail records only after the preventive path is validated, and preserve backups before any repair.

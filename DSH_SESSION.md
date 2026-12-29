@@ -13,4 +13,4 @@
 - Root-cause report: `docs/research/2026-12-29-session-log-lifecycle-root-cause.md`.
 - Found strong evidence that stale approval inbox state introduced in `d8739da` causes one-tool-per-turn closure; inbox integration is now disabled pending end-to-end test conditions.
 - Added async trace disposal closure/flush; in-flight calls remain for startup recovery.
-- Shutdown behavior is not yet fully verified; Vitest remains unrun because prior elevated-permission request was declined.
+- DSH runtime source confirms normal desktop shutdown awaits backend/profile fiber disposal, with a 5-second process grace limit; live execution of this plugin disposer is still to be verified. Vitest remains unrun because prior elevated-permission request was declined.
