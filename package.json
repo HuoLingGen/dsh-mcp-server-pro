@@ -1,6 +1,6 @@
 {
   "name": "@huolinggen/dsh-mcp-server-pro",
-  "version": "0.70.1",
+  "version": "0.70.2",
   "description": "Expose DSH Agent sessions, tools, Skills, and local execution to external AI clients over MCP.",
   "type": "module",
   "license": "MIT",

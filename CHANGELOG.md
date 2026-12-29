@@ -6,6 +6,14 @@ plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.70.2
+
+- **Expose mounted MCP Agent tools.** Fixes discovery and invocation of Agent tools registered through the DSH Web Server mount, so clients can enumerate the mounted tool set and call the selected tools through the direct MCP tool channel.
+- **Trace batch and flush reliability.** Preserves multi-call batches and closed trace batches until persistence succeeds; retries failed flushes instead of dropping completed trace data. Regression coverage stabilizes the remaining session and trace lifecycle cases.
+- **Keep unverified inbox behavior disabled.** Leaves inbox batch-closure behavior disabled because it has not been validated end to end; this release does not claim that queue workflow is tested.
+- **Branding and documentation.** Adds the M + Server SVG identity, uses it in the DSH sidebar and both README themes, and reorganizes the English project overview to follow the Chinese overview while retaining the full English technical reference separately.
+- **Operational diagnostics.** Suppresses the persistent interrupted-turn warning that was redundant after DSH process recovery, and records the observed shutdown and trace-flush behavior in the research notes.
+
 ## 0.70.1
 
 - **DSH Workspace API compatibility.** Supports the DSH 0.4.x Workspace shape, resolving the directory through the default Environment and determining directory status without the removed Workspace.status() method. Keeps compatibility with older hosts and adds regression coverage for create, idempotent registration, list and missing directories.
