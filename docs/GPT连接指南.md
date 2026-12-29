@@ -123,7 +123,7 @@ https://你的受控域名.example/mcp
 
 然后按上一节的步骤，在 ChatGPT **Plugins → ＋ → Add custom MCP server** 中选择普通 Server URL，填写完整 HTTPS MCP 地址，并配置与服务端一致的认证方式。
 
-> **关于 OAuth：** 本插件支持 OAuth 2.1 Authorization Code + PKCE（S256），优先支持 CIMD，并保留 DCR 作为兼容回退。启用 OAuth 后，MCP 端点只接受 OAuth Access Token，原固定 API Key（Bearer）不再可用于 MCP 登录。OAuth 授权页面使用独立的 **OAuth 管理员密码**，与 API Key 完全分开。管理员密码留空时会自动生成 43 位随机密码，并保存到 `$DSH_HOME/dsh-mcp-server-pro/oauth-admin-password`；设置面板会显示“已设置”，并提供“复制密码”按钮。你也可以手动设置至少 12 个字符的密码。该密码只用于批准客户端，不是 MCP Bearer Token。资源服务器元数据中的 `scopes_supported: []` 是有意设计：本插件不使用 OAuth scopes，因此 ChatGPT 界面没有可选 scope 属于预期，不代表连接失败。Access Token 有效期为一小时；客户端声明并获准使用 `refresh_token` 时，服务端会签发 30 天刷新令牌并在刷新时轮换。Access Token、Refresh Token、已消费 Refresh Token 指纹和撤销状态持久化到 `$DSH_HOME/dsh-mcp-server-pro/oauth-tokens.json`，DSH 正常重启后未过期令牌会恢复。两个网页同时提交同一个刚轮换的 Refresh Token 时，服务端在 10 秒幂等窗口内返回同一组新令牌，不撤销授权；超过窗口再次提交已消费令牌仍按重放处理并撤销该授权族。
+> **关于 OAuth：** 本插件支持 OAuth 2.1 Authorization Code + PKCE（S256），优先支持 CIMD，并保留 DCR 作为兼容回退。启用 OAuth 后，MCP 端点只接受 OAuth Access Token，原固定 API Key（Bearer）不再可用于 MCP 登录。OAuth 授权页面使用独立的 **OAuth 管理员密码**，与 API Key 完全分开。管理员密码留空时会自动生成 43 位随机密码，并保存到 `$DSH_HOME/dsh-mcp-server-pro/oauth-admin-password`；设置面板会显示“已设置”，并提供“复制密码”按钮。你也可以手动设置至少 12 个字符的密码。该密码只用于批准客户端，不是 MCP Bearer Token。资源服务器元数据中的 `scopes_supported: []` 是有意设计：本插件不使用 OAuth scopes，因此 ChatGPT 界面没有可选 scope 属于预期，不代表连接失败。Access Token 有效期为一小时；客户端声明并获准使用 `refresh_token` 时，服务端会签发 30 天刷新令牌并在刷新时轮换。Access Token、Refresh Token、已消费 Refresh Token 指纹和撤销状态持久化到 `$DSH_HOME/dsh-mcp-server-pro/oauth-tokens.json`；独立 OAuth 生命周期审计逐行写入 `$DSH_HOME/dsh-mcp-server-pro/oauth-audit.jsonl`，不会记录 Token/授权码/密码明文。DSH 正常重启后未过期令牌会恢复。两个网页同时提交同一个刚轮换的 Refresh Token 时，服务端在 10 秒幂等窗口内返回同一组新令牌，不撤销授权；超过窗口再次提交已消费令牌仍按重放处理并撤销该授权族。
 
 ## 四、首次连接测试
 

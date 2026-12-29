@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import type { AddressInfo } from 'node:net'
@@ -8,9 +8,52 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { defaultConfig } from '../src/defaults.js'
 import { createOAuthServer, isPublicCimdAddress, shouldUseCimdProxy, validateCimdClientDocument, type OAuthAuditEvent } from '../src/mcp/oauth.js'
+import { createOAuthAuditWriter } from '../src/mcp/oauth-audit.js'
 
 const servers: Server[] = []
 const storeDirectories: string[] = []
+
+describe('OAuth JSONL audit writer', () => {
+  it('appends one JSON object per line and excludes unapproved secret fields', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-oauth-audit-'))
+    storeDirectories.push(directory)
+    const path = join(directory, 'oauth-audit.jsonl')
+    const errors: unknown[] = []
+    const write = createOAuthAuditWriter(path, (error) => errors.push(error))
+    const event = {
+      event: 'authorization_code_exchange', timestamp: new Date().toISOString(), outcome: 'success',
+      clientId: 'public-client-id', grantFingerprint: 'fingerprint-only',
+      access_token: 'DO-NOT-WRITE-ACCESS-TOKEN', refresh_token: 'DO-NOT-WRITE-REFRESH-TOKEN',
+      authorizationCode: 'DO-NOT-WRITE-CODE', password: 'DO-NOT-WRITE-PASSWORD',
+    } as unknown as OAuthAuditEvent
+
+    write(event)
+    write({ ...event, event: 'refresh_token_rotation' })
+
+    const lines = readFileSync(path, 'utf8').trim().split(/\r?\n/)
+    expect(lines).toHaveLength(2)
+    expect(JSON.parse(lines[0]!)).toMatchObject({ event: 'authorization_code_exchange', outcome: 'success' })
+    expect(readFileSync(path, 'utf8')).not.toContain('DO-NOT-WRITE')
+    expect(errors).toHaveLength(0)
+  })
+
+  it('reports an unsafe symlink path without writing through it', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-oauth-audit-link-'))
+    storeDirectories.push(directory)
+    const target = join(directory, 'target.jsonl')
+    const path = join(directory, 'oauth-audit.jsonl')
+    writeFileSync(target, 'untouched\n')
+    try {
+      symlinkSync(target, path)
+    } catch {
+      return // Symlink creation may be unavailable to the current Windows identity.
+    }
+    const errors: unknown[] = []
+    createOAuthAuditWriter(path, (error) => errors.push(error))({ event: 'test', timestamp: new Date().toISOString() })
+    expect(readFileSync(target, 'utf8')).toBe('untouched\n')
+    expect(errors).toHaveLength(1)
+  })
+})
 
 async function startOAuth(
   clientStorePath?: string,

@@ -1,9 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { join } from 'node:path'
 
 import { Config, normalizeConfig, optional, plainConfig, type Config as DshAsMcpConfig } from './config.js'
 import { DshDriver } from './dsh/driver.js'
 import { eventsOf, loggerOf, serviceOf } from './dsh/types.js'
-import { describeTokenSource } from './mcp/token.js'
+import { describeTokenSource, resolveDshHome } from './mcp/token.js'
 import {
   advertisedHost,
   createRequestHandler,
@@ -19,6 +20,7 @@ import {
 import { maskToken, resolveToken } from './mcp/token.js'
 import { EndpointPushes } from './mcp/push.js'
 import { createOAuthServer } from './mcp/oauth.js'
+import { createOAuthAuditWriter } from './mcp/oauth-audit.js'
 import { EventFeeds } from './mcp/feeds.js'
 import { ApprovalBroker } from './mcp/approvals.js'
 import { installTrace } from './mcp/trace.js'
@@ -223,6 +225,12 @@ export function apply(ctx: Context, config: unknown): void {
   }
 
   let gptEvents!: GptEvents
+  const oauthAuditPath = join(resolveDshHome(), 'dsh-mcp-server-pro', 'oauth-audit.jsonl')
+  const writeOAuthAudit = createOAuthAuditWriter(oauthAuditPath, (error) => log.warn(
+    '[dsh-mcp-server-pro] OAuth JSONL audit write failed (%s): %s',
+    oauthAuditPath,
+    error instanceof Error ? error.message : String(error),
+  ))
   const oauth = createOAuthServer({
     getConfig,
     getOperatorPassword: () => effectiveOAuthAdminPassword().token,
@@ -230,7 +238,10 @@ export function apply(ctx: Context, config: unknown): void {
       '[dsh-mcp-server-pro] OAuth client registry persistence warning: %s',
       error instanceof Error ? error.message : String(error),
     ),
-    onAuditEvent: (event) => log.info({ oauthAudit: event }, '[dsh-mcp-server-pro] OAuth lifecycle audit'),
+    onAuditEvent: (event) => {
+      writeOAuthAudit(event)
+      log.info({ oauthAudit: event }, '[dsh-mcp-server-pro] OAuth lifecycle audit')
+    },
     onGrantRevoked: async (owner) => await gptEvents.revokeOwner(owner),
   })
 
