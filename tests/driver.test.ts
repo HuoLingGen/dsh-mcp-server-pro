@@ -2043,7 +2043,9 @@ describe('turn failure reporting', () => {
     expect(failureOfReason({ kind: 'error', error: {} })?.message).toContain('failed')
     expect(failureOfReason({ kind: 'blocked' })?.kind).toBe('blocked')
     expect(failureOfReason({ kind: 'max-tokens' })?.kind).toBe('max-tokens')
-    expect(failureOfReason({ kind: 'interrupted' })?.kind).toBe('interrupted')
+    // Harness-recovered interruptions remain in the durable ending, but do not
+    // produce a persistent failure warning for subsequent status/result reads.
+    expect(failureOfReason({ kind: 'interrupted' })).toBeUndefined()
     // Unknown endings are reported as failures, not read as success.
     expect(failureOfReason({ kind: 'something-new' })?.kind).toBe('something-new')
   })
@@ -2108,6 +2110,22 @@ describe('turn failure reporting', () => {
 })
 
 describe('DshDriver.sessionStatus', () => {
+  it('retains an interrupted ending but does not surface it as a failure', async () => {
+    const sessions = fakeSessions([
+      userMessage('req-1', 'go', 0),
+      event('turn/start', { turn: 1 }, 1),
+      event('turn/end', { turn: 1, reason: { kind: 'interrupted' } }, 2),
+    ])
+    const { driver } = driverWith(sessions)
+
+    const status = await driver.sessionStatus({ sessionId: 'session-1' })
+
+    expect(status.openTurn).toBeNull()
+    expect(status.openStep).toBeNull()
+    expect(status.lastTurn).toMatchObject({ turn: 1, reason: { kind: 'interrupted' } })
+    expect(status.failure).toBeNull()
+  })
+
   it('reports a settled turn and its ending', async () => {
     const sessions = fakeSessions(turn(0, 1, 'done', 'req-1'))
     const { driver } = driverWith(sessions)

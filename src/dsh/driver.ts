@@ -406,7 +406,7 @@ export type ToolCallDetail = 'summary' | 'full' | 'none'
  */
 export interface TurnFailure {
   /**
-   * The harness ending (`error`, `blocked`, `max-tokens`, `interrupted`), or one of
+   * The harness ending (`error`, `blocked`, `max-tokens`), or one of
    * the two conditions a wait detects itself: `unreadable` (the session log stopped
    * being readable mid-wait) and `vanished` (the turn stopped without `turn/end`).
    */
@@ -443,8 +443,7 @@ export interface TurnResult {
    *
    * Absent for a completed turn, for a cancellation the caller asked for
    * (`aborted: true` already says that) and for a fork boundary. Present for the
-   * harness's own failure endings — `error`, `blocked`, `max-tokens`, and
-   * `interrupted` (the turn never ended and was closed after the fact) — and for
+   * harness's own failure endings — `error`, `blocked`, and `max-tokens` — and for
    * the two conditions a wait detects itself: `unreadable` (the session log
    * stopped being readable mid-wait) and `vanished` (the turn stopped without a
    * `turn/end`). `session_status.failure` carries the same value, so a polling
@@ -1032,11 +1031,11 @@ function isAbortedReason(reason: unknown): boolean {
  * Normalize a harness `turn/end` reason into a caller-facing failure, or undefined
  * when the ending is not a failure.
  *
- * Completed, caller-requested cancellation (`aborted`) and fork boundaries are not
- * failures; `error`, `blocked`, `max-tokens` and `interrupted` are. `interrupted`
- * is the harness's own name for a turn that never ended and was closed after the
- * fact — exactly the "the task died and nobody said so" case this reporting exists
- * for. An ending this plugin does not know is reported as a failure rather than
+ * Completed, caller-requested cancellation (`aborted`), fork boundaries and
+ * harness-recovered `interrupted` endings are not surfaced as turn failures.
+ * The durable ending remains available in `lastTurn.reason`; suppressing its
+ * derived warning does not alter the session log or its lifecycle state.
+ * An ending this plugin does not know is reported as a failure rather than
  * read as success, matching the harness's own rule for consumed work.
  */
 export function failureOfReason(reason: unknown): TurnFailure | undefined {
@@ -1047,6 +1046,7 @@ export function failureOfReason(reason: unknown): TurnFailure | undefined {
     case 'completed':
     case 'aborted':
     case 'forked':
+    case 'interrupted':
       return undefined
     case 'error': {
       const error = record.error as { message?: unknown; code?: unknown } | undefined
@@ -1059,11 +1059,6 @@ export function failureOfReason(reason: unknown): TurnFailure | undefined {
       return { kind: 'blocked', message: 'the turn was blocked before it could finish' }
     case 'max-tokens':
       return { kind: 'max-tokens', message: 'the turn reached its output-token ceiling' }
-    case 'interrupted':
-      return {
-        kind: 'interrupted',
-        message: 'the turn was closed without an ending by the harness (crash-orphaned)',
-      }
     default:
       return { kind, message: `the turn ended with an unrecognized reason "${kind}"` }
   }
