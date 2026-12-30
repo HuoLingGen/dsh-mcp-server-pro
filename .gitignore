@@ -27,3 +27,5 @@ npm-debug.log*
 pnpm-debug.log*
 /.tmp-build
 /.npm-cache-inspector/
+/DSH_SESSION.md
+/mcp-test/test.md
