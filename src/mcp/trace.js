@@ -2,10 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { serviceOf } from '../dsh/types.js'
 
 const TRACE_MESSAGE_TOOL = 'session_add_text_message'
-// TEMPORARILY DISABLED: DSH inbox queue lifecycle has no reliable test conditions.
-// A stale approval/inbox item can otherwise make every external tool result close
-// the current batch, fragmenting one conversation into many one-tool turns.
-const ENABLE_INBOX_BATCH_BOUNDARY = false
+const ENABLE_INBOX_BATCH_BOUNDARY = true
 const isTraceMessageTool = (name) => name === TRACE_MESSAGE_TOOL || name === `local@${TRACE_MESSAGE_TOOL}`
 // NPM and local-directory installs can resolve this module under different
 // URLs in the same DSH process. Module-local queues then fail to serialize
@@ -24,7 +21,9 @@ traceCoordination.traceQueues ??= new Map()
 traceCoordination.flushWarnings ??= new WeakSet()
 traceCoordination.externalBatches ??= new Map()
 traceCoordination.pendingInboxMessages ??= new Map()
+traceCoordination.reportedTraceAnomalies ??= new Set()
 const { busyAgents, maintenanceQueues, traceQueues, flushWarnings, externalBatches, pendingInboxMessages } = traceCoordination
+const reportedTraceAnomalies = traceCoordination.reportedTraceAnomalies
 
 function withSessionTraceQueue(session, job) {
   const key = session.id
@@ -42,6 +41,13 @@ function textBlock(text) {
   return [{ type: 'text', text }]
 }
 
+function isNextTurnInboxMessage(message) {
+  const sourceKind = typeof message?.source?.kind === 'string' ? message.source.kind.toLowerCase() : ''
+  const messageKind = typeof message?.kind === 'string' ? message.kind.toLowerCase() : ''
+  if (sourceKind.includes('approval') || messageKind.includes('approval') || message?.type === 'approval') return false
+  return message?.role === 'user' || sourceKind === 'tool-jobs'
+}
+
 function readBatchState(events) {
   let turn = null
   let step = null
@@ -51,6 +57,7 @@ function readBatchState(events) {
   let external = false
   let orphanedStep = null
   const pendingInbox = new Set()
+  const anomalies = []
   let firstEvent = true
 
   for (const event of events) {
@@ -72,18 +79,26 @@ function readBatchState(events) {
     }
     switch (event?.type) {
       case 'agent/inbox/spliced':
-        for (const message of Array.isArray(data.inserted) ? data.inserted : []) {
-          if (typeof message?.id === 'string') pendingInbox.add(message.id)
-        }
-        if (Number.isSafeInteger(data.removedCount) && data.removedCount > 0 && (!Array.isArray(data.inserted) || data.inserted.length === 0)) {
-          pendingInbox.clear()
+        if (data.target === 'next-turn') {
+          for (const message of Array.isArray(data.inserted) ? data.inserted : []) {
+            if (typeof message?.id === 'string' && isNextTurnInboxMessage(message)) {
+              pendingInbox.add(message.id)
+            }
+          }
+          if (Number.isSafeInteger(data.removedCount) && data.removedCount > 0
+            && (!Array.isArray(data.inserted) || data.inserted.length === 0)) {
+            pendingInbox.clear()
+          }
         }
         break
       case 'user/message':
         if (typeof data.id === 'string') pendingInbox.delete(data.id)
         break
       case 'turn/start':
-        if (turn === data.turn) break
+        if (turn === data.turn) {
+          anomalies.push(`duplicate turn/start for open turn ${String(data.turn)}`)
+          break
+        }
         if (turn !== null) {
           throw new Error(`Cannot append a new trace turn while turn ${turn} is still open.`)
         }
@@ -105,6 +120,18 @@ function readBatchState(events) {
         break
       case 'step/start':
         if (turn === data.turn) {
+          if (step === data.step) {
+            anomalies.push(`duplicate step/start for open turn ${String(data.turn)} step ${String(data.step)}`)
+            break
+          }
+          if (step !== null) {
+            anomalies.push(`overlapping step/start for turn ${String(data.turn)}: ${String(step)} -> ${String(data.step)}`)
+            break
+          }
+          if (!Number.isSafeInteger(data.step) || data.step !== nextStep) {
+            anomalies.push(`unexpected step/start for turn ${String(data.turn)}: got ${String(data.step)}, expected ${nextStep}`)
+            break
+          }
           step = data.step
           nextStep = data.step + 1
           pending = new Map()
@@ -180,7 +207,7 @@ function readBatchState(events) {
     }
   }
 
-  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending, external, orphanedStep, pendingInbox, lastSeq: events.at(-1)?.seq ?? 0 }
+  return { turn, step, lastTurn, nextTurn: lastTurn + 1, nextStep, pending, external, orphanedStep, pendingInbox, anomalies, lastSeq: events.at(-1)?.seq ?? 0 }
 }
 
 function startBatch(state) {
@@ -210,7 +237,12 @@ async function closeTrackedExternalBatch(ctx, record, reason = { kind: 'complete
     return false
   }
   try {
-    record.session.append(closeBatch(record.batch, reason))
+    const state = await currentBatch(ctx, record.session)
+    if (state.turn !== record.batch.turn || !state.external) {
+      if (externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
+      return false
+    }
+    record.session.append(closeBatch({ turn: state.turn, step: state.step }, reason))
     record.closed = true
     const flushed = await flushSession(ctx, record.session)
     if (flushed && externalBatches.get(record.session.id) === record) externalBatches.delete(record.session.id)
@@ -259,11 +291,19 @@ async function closeIdleExternalBatchesOnDispose(ctx) {
 function noteInboxArrival(ctx, agent, message) {
   const sessionId = agent?.id
   if (typeof sessionId !== 'string') return
+  // Approval/control notices are not a request for the Agent to start another
+  // conversation turn. User messages and tool-job completion notices are.
+  if (!isNextTurnInboxMessage(message)) return
   rememberInboxMessage(sessionId, message?.id)
   const record = externalBatches.get(sessionId)
   if (record !== undefined) {
     record.closeRequested = true
-    void closeTrackedExternalBatch(ctx, record, { kind: 'completed' })
+    void withSessionTraceQueue(record.session, async () => {
+      // Never close a DSH-owned turn underneath an active Agent Loop. The
+      // running-call path will append GPT calls after that turn settles.
+      if (agent.status === 'running') return
+      await closeTrackedExternalBatch(ctx, record, { kind: 'completed' })
+    })
   }
 }
 
@@ -503,7 +543,15 @@ function appendAgentMessage(session, state, role, content) {
 async function currentBatch(ctx, session, signal) {
   const snapshot = await ctx.sessionQuery.readSession(session.id)
   signal?.throwIfAborted()
-  return readBatchState(snapshot.events ?? [])
+  const state = readBatchState(snapshot.events ?? [])
+  if (state.anomalies.length > 0) {
+    const key = `${session.id}:${state.anomalies.join('|')}`
+    if (!reportedTraceAnomalies.has(key)) {
+      reportedTraceAnomalies.add(key)
+      ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] Session %s contains invalid lifecycle boundaries at seq %d: %s', session.id, state.lastSeq, state.anomalies.join('; '))
+    }
+  }
+  return state
 }
 
 function withAgentMaintenance(agent, job) {
@@ -738,6 +786,99 @@ async function executeExternalToolCall(ctx, session, exec, next, signal) {
   }
 }
 
+// External MCP calls can arrive while DSH is processing a queued inbox turn.
+// In that state runMaintenance is unavailable and attaching a result to the
+// currently-open step is unsafe: DSH may close that turn before the external
+// tool finishes. Execute first, then append the complete call/result pair to
+// whichever turn is current. If the wake-up turn has already ended, start a
+// fresh external turn instead of writing stale coordinates into the closed one.
+async function executeExternalToolCallWhileAgentRunning(ctx, session, exec, next, signal) {
+  let result
+  let executionError
+  let executionFailed = false
+  try {
+    signal?.throwIfAborted()
+    result = await next()
+  } catch (error) {
+    executionError = error
+    executionFailed = true
+  }
+
+  try {
+    await withSessionTraceQueue(session, async () => {
+      let state = await currentBatch(ctx, session, signal)
+      if (state.turn === null && state.orphanedStep?.external) {
+        await recoverExternalResidue(ctx, session, state)
+        state = await currentBatch(ctx, session, signal)
+      }
+      const batch = startBatch(state)
+      const argumentsJson = JSON.stringify(exec.arguments ?? {})
+      if (typeof argumentsJson !== 'string') throw new Error('Tool arguments are not JSON serializable.')
+      const resultMessage = !executionFailed
+        ? toolResultMessage(exec, result)
+        : {
+            id: randomUUID(),
+            role: 'tool',
+            source: { kind: 'tool', callId: exec.callId },
+            toolCallId: exec.callId,
+            isError: true,
+            content: textBlock(errorDetails(executionError).message),
+          }
+      session.append([
+        ...batch.events,
+        ['assistant/message', {
+          turn: batch.turn,
+          step: batch.step,
+          message: externalToolCallMessage(exec, argumentsJson),
+          stream: [],
+        }, { surfaceOp: 'append' }],
+        ['tool/call', {
+          turn: batch.turn,
+          step: batch.step,
+          callId: exec.callId,
+          name: exec.name,
+          arguments: argumentsJson,
+        }],
+        ['tool/result', {
+          turn: batch.turn,
+          step: batch.step,
+          message: resultMessage,
+          ...(!executionFailed && result?.isError === true && result.error?.info ? {
+            error: {
+              name: result.error.info.name,
+              code: result.error.info.code,
+              ...(result.error.info.reason ? { reason: result.error.info.reason } : {}),
+            },
+          } : !executionFailed ? {} : {
+            error: {
+              name: executionError?.name ?? 'Error',
+              code: errorDetails(executionError).code,
+              reason: errorDetails(executionError).message,
+            },
+          }),
+          ...(!executionFailed && result?.meta !== undefined ? { meta: result.meta } : {}),
+        }, { surfaceOp: 'append' }],
+      ])
+      const existingRecord = externalBatches.get(session.id)
+      if (existingRecord === undefined || existingRecord.batch.turn !== batch.turn) {
+        externalBatches.set(session.id, {
+          session,
+          batch,
+          pending: new Set(),
+          closeRequested: false,
+          closed: false,
+        })
+      }
+      await flushSession(ctx, session)
+    })
+  } catch (traceError) {
+    ctx.logger?.warn?.('[dsh-mcp-server-pro/trace] deferred external tool trace could not be appended: %s', String(traceError))
+  }
+
+  if (executionFailed) throw executionError
+  return result
+}
+
 function errorDetails(error) {
   const code = typeof error?.code === 'string' ? error.code : 'UNKNOWN'
   return {
@@ -754,12 +895,15 @@ export function installTrace(ctx, getConfig) {
 
   let disposeTool
   let disposeHook
-  // TEMPORARILY DISABLED: inbox event listeners are untested and must not
-  // participate in external turn boundaries until the DSH event contract is
-  // covered by an end-to-end test environment.
-  const disposeInboxArrival = () => {}
-  const disposeInboxClaimed = () => {}
-  const disposeInboxDiscarded = () => {}
+  const disposeInboxArrival = ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+    noteInboxArrival(ctx, agent, message)
+  }, { global: true })
+  const disposeInboxClaimed = ctx.on('agent/inbox/claimed', ({ agent, message }) => {
+    forgetInboxMessage(agent?.id, message?.id)
+  }, { global: true })
+  const disposeInboxDiscarded = ctx.on('agent/inbox/discarded', ({ agent, message }) => {
+    forgetInboxMessage(agent?.id, message?.id)
+  }, { global: true })
   const disposeResumeRecovery = ctx.on('agent/created', async ({ agent, source }) => {
     if (!['resume', 'startup'].includes(source) || !agent?.session || typeof agent.runMaintenance !== 'function') return
     try {
@@ -779,12 +923,15 @@ export function installTrace(ctx, getConfig) {
           isTraceMessageTool(exec.name)
           || exec.parent !== undefined
           || !exec.agent?.session
-          || exec.agent.status !== 'idle'
         ) {
           return next()
         }
 
         const agent = exec.agent
+        if (agent.status === 'running') {
+          return executeExternalToolCallWhileAgentRunning(ctx, agent.session, exec, next, exec.signal)
+        }
+        if (agent.status !== 'idle') return next()
         let enteredMaintenance = false
         try {
           return await withAgentMaintenance(agent, async signal => {

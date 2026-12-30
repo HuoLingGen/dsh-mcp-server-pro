@@ -9,13 +9,17 @@ interface StoredEvent {
   readonly seq: number
 }
 
+let traceHarnessIndex = 0
+
 function traceHarness(seedEvents: StoredEvent[] = []) {
+  traceHarnessIndex += 1
+  const sessionId = `session-trace-test-${traceHarnessIndex}`
   const events: StoredEvent[] = [...seedEvents]
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
   const registered: unknown[] = []
   const sessions = { flush: vi.fn(async () => true) }
   const session = {
-    id: 'session-trace-test',
+    id: sessionId,
     append(records: readonly (readonly unknown[])[]) {
       const committed = records.map((record) => {
         const [type, data] = record
@@ -482,7 +486,7 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
   })
 
   // Disabled: live DSH inbox delivery/claim behavior has no end-to-end test environment.
-  it.skip('closes the external batch before DSH consumes a queued next-turn inbox message', async () => {
+  it('closes the external batch before DSH consumes a queued next-turn inbox message', async () => {
     const harness = traceHarness()
     const hook = harness.handlers.get('tools/execute') as (
       exec: unknown,
@@ -536,7 +540,7 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
     harness.dispose()
   })
 
-  it.skip('also closes when the next-turn inbox event lands after tool/result', async () => {
+  it('also closes when the next-turn inbox event lands after tool/result', async () => {
     const harness = traceHarness()
     const hook = harness.handlers.get('tools/execute') as (
       exec: unknown,
@@ -575,7 +579,7 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
     harness.dispose()
   })
 
-  it.skip('closes an idle external batch as soon as a new DSH inbox message arrives', async () => {
+  it('closes an idle external batch as soon as a new DSH inbox message arrives', async () => {
     const harness = traceHarness()
     const hook = harness.handlers.get('tools/execute') as (
       exec: unknown,
@@ -602,6 +606,7 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
       message: { id: 'queued-after-external', role: 'user', content: [] },
     })
 
+    await vi.waitFor(() => expect(harness.events.filter(event => event.type === 'turn/end')).toHaveLength(1))
     expect(harness.events.filter(event => event.type === 'turn/start').map(event => event.data.turn)).toEqual([1])
     expect(harness.events.filter(event => event.type === 'turn/end').map(event => event.data.turn)).toEqual([1])
     expect(harness.events.at(-1)?.type).toBe('turn/end')
@@ -617,7 +622,39 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
     harness.dispose()
   })
 
-  it.skip('defers closing an external batch until its in-flight tool result is durable (inbox lifecycle remains untested)', async () => {
+  it('does not close an external batch for an approval/control inbox notice', async () => {
+    const harness = traceHarness()
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+    const inboxInserted = harness.handlers.get('agent/inbox/inserted') as (payload: unknown) => void
+
+    await hook({
+      callId: 'external-before-approval',
+      name: 'read',
+      arguments: {},
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'ok' }] }))
+
+    harness.agent.session.append([['agent/inbox/spliced', {
+      target: 'next-turn',
+      start: 0,
+      inserted: [{ id: 'approval-control', role: 'user', source: { kind: 'approval' }, content: [] }],
+    }]])
+    inboxInserted({
+      agent: harness.agent,
+      message: { id: 'approval-control', role: 'user', source: { kind: 'approval' }, content: [] },
+    })
+
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(harness.events.some(event => event.type === 'turn/end')).toBe(false)
+    expect(harness.events.filter(event => event.type === 'tool/call')).toHaveLength(1)
+    harness.dispose()
+  })
+
+  it('defers closing an external batch until its in-flight tool result is durable', async () => {
     const harness = traceHarness()
     const hook = harness.handlers.get('tools/execute') as (
       exec: unknown,
@@ -883,6 +920,203 @@ describe('DSH 0.3 direct tool-call trace compatibility', () => {
 
     expect(harness.events.filter(event => event.type === 'turn/start')).toHaveLength(2)
     expect(harness.events.filter(event => event.type === 'tool/call')).toHaveLength(1)
+    expect(harness.ctx.logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('invalid lifecycle boundaries'),
+      expect.stringContaining('session-trace-test-'),
+      3,
+      expect.stringContaining('duplicate turn/start'),
+    )
+    harness.dispose()
+  })
+
+  it('records a GPT tool call received while DSH is running, after the wake-up turn closes', async () => {
+    const harness = traceHarness([
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'step/start', data: { turn: 1, step: 1 }, seq: 2 },
+      { type: 'step/end', data: { turn: 1, step: 1 }, seq: 3 },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } }, seq: 4 },
+      { type: 'turn/start', data: { turn: 2 }, seq: 5 },
+      { type: 'step/start', data: { turn: 2, step: 1 }, seq: 6 },
+      { type: 'assistant/attempt', data: { turn: 2, step: 1 }, seq: 7 },
+    ])
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+    const inboxInserted = harness.handlers.get('agent/inbox/inserted') as (payload: unknown) => void
+
+    // Establish an external batch in the active DSH turn before the inbox
+    // wake-up arrives, matching the real overlap that caused turn reuse.
+    await hook({
+      callId: 'gpt-before-wakeup',
+      name: 'pwsh',
+      arguments: { command: 'Get-Date' },
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'before wake-up' }] }))
+
+    harness.agent.status = 'running'
+    const wakeupMessage = { id: 'job-wakeup', role: 'user', source: { kind: 'tool-jobs' }, content: [] }
+    harness.agent.session.append([['agent/inbox/spliced', {
+      target: 'next-turn',
+      start: 0,
+      inserted: [wakeupMessage],
+    }]])
+    inboxInserted({ agent: harness.agent, message: wakeupMessage })
+
+    const result = { isError: false, content: [{ type: 'text', text: 'GPT tool result' }] }
+    await hook({
+      callId: 'gpt-during-wakeup',
+      name: 'pwsh',
+      arguments: { command: 'Get-Date' },
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => {
+      // Model retry failure ends the DSH turn while the external tool runs.
+      harness.agent.session.append([
+        ['step/end', { turn: 2, step: 1 }],
+        ['turn/end', { turn: 2, reason: { kind: 'error', error: { code: 'TRANSPORT' } } }],
+      ])
+      return result
+    })
+
+    const assistant = harness.events.find(event =>
+      event.type === 'assistant/message'
+      && (event.data.message as { content?: Array<{ id?: string }> }).content?.some(block => block.id === 'gpt-during-wakeup'),
+    )
+    const call = harness.events.find(event => event.type === 'tool/call' && event.data.callId === 'gpt-during-wakeup')
+    const toolResult = harness.events.find(event =>
+      event.type === 'tool/result' && (event.data.message as { toolCallId?: string }).toolCallId === 'gpt-during-wakeup',
+    )
+    expect(assistant?.data).toMatchObject({ turn: 3, step: 1 })
+    expect(call?.data).toMatchObject({ turn: 3, step: 1 })
+    expect(toolResult?.data).toMatchObject({ turn: 3, step: 1 })
+    expect(harness.events.filter(event => event.type === 'turn/start').map(event => event.data.turn)).toEqual([1, 2, 3])
+    expect(harness.events.filter(event => event.type === 'turn/end').map(event => event.data.turn)).toEqual([1, 2])
+    expect(harness.events.filter(event => event.type === 'tool/call').map(event => event.data.callId)).toEqual([
+      'gpt-before-wakeup',
+      'gpt-during-wakeup',
+    ])
+    harness.dispose()
+  })
+
+  it('keeps the active step and pending calls when DSH repeats turn/start and step/start', async () => {
+    const harness = traceHarness([
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'step/start', data: { turn: 1, step: 1 }, seq: 2 },
+      { type: 'step/end', data: { turn: 1, step: 1 }, seq: 3 },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } }, seq: 4 },
+      { type: 'turn/start', data: { turn: 2 }, seq: 5 },
+      { type: 'step/start', data: { turn: 2, step: 1 }, seq: 6 },
+      {
+        type: 'assistant/message',
+        data: {
+          turn: 2,
+          step: 1,
+          message: {
+            source: { provider: 'mcp-external' },
+            content: [{ type: 'tool-call', id: 'pending-before-duplicate', name: 'read', arguments: '{}' }],
+          },
+        },
+        seq: 7,
+      },
+      { type: 'tool/call', data: { turn: 2, step: 1, callId: 'pending-before-duplicate' }, seq: 8 },
+      { type: 'turn/start', data: { turn: 2 }, seq: 9 },
+      { type: 'step/start', data: { turn: 2, step: 1 }, seq: 10 },
+      { type: 'tool/result', data: { turn: 2, step: 1, message: { toolCallId: 'pending-before-duplicate' } }, seq: 11 },
+      { type: 'assistant/attempt', data: { turn: 2, step: 1, model: 'no-llm' }, seq: 12 },
+      { type: 'step/end', data: { turn: 2, step: 1 }, seq: 13 },
+      { type: 'turn/end', data: { turn: 2, reason: { kind: 'error', error: { code: 'TRANSPORT' } } }, seq: 14 },
+      { type: 'turn/start', data: { turn: 3 }, seq: 15 },
+      { type: 'step/start', data: { turn: 3, step: 1 }, seq: 16 },
+    ])
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    await hook({
+      callId: 'after-no-llm-failure',
+      name: 'pwsh',
+      arguments: { command: 'Get-Date' },
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: 'ok' }] }))
+
+    const newMessage = harness.events.find(event =>
+      event.type === 'assistant/message'
+      && (event.data.message as { content?: Array<{ id?: string }> }).content?.some(block => block.id === 'after-no-llm-failure'),
+    )
+    expect(newMessage?.data).toMatchObject({ turn: 3, step: 1 })
+    expect(harness.events.filter(event => event.type === 'turn/start').map(event => event.data.turn)).toEqual([1, 2, 2, 3])
+    expect(harness.events.filter(event => event.type === 'step/start' && event.data.turn === 3)).toHaveLength(1)
+    expect(harness.ctx.logger.warn).toHaveBeenCalled()
+    harness.dispose()
+  })
+
+  it('serializes concurrent GPT calls received while DSH is running into one valid external turn', async () => {
+    const harness = traceHarness([
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'step/start', data: { turn: 1, step: 1 }, seq: 2 },
+      { type: 'step/end', data: { turn: 1, step: 1 }, seq: 3 },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } }, seq: 4 },
+    ])
+    harness.agent.status = 'running'
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    const execute = (callId: string) => hook({
+      callId,
+      name: 'pwsh',
+      arguments: { callId },
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => ({ isError: false, content: [{ type: 'text', text: callId }] }))
+
+    await Promise.all([execute('parallel-success'), execute('parallel-second')])
+
+    const calls = harness.events.filter(event => event.type === 'tool/call')
+    const results = harness.events.filter(event => event.type === 'tool/result')
+    expect(calls).toHaveLength(2)
+    expect(results).toHaveLength(2)
+    expect(calls.map(event => event.data.turn)).toEqual([2, 2])
+    expect(results.map(event => event.data.turn)).toEqual([2, 2])
+    expect(harness.events.filter(event => event.type === 'turn/start').map(event => event.data.turn)).toEqual([1, 2])
+    harness.dispose()
+  })
+
+  it('records a failed GPT tool call received while DSH is running', async () => {
+    const harness = traceHarness([
+      { type: 'turn/start', data: { turn: 1 }, seq: 1 },
+      { type: 'step/start', data: { turn: 1, step: 1 }, seq: 2 },
+      { type: 'step/end', data: { turn: 1, step: 1 }, seq: 3 },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } }, seq: 4 },
+    ])
+    harness.agent.status = 'running'
+    const hook = harness.handlers.get('tools/execute') as (
+      exec: unknown,
+      next: () => Promise<unknown>,
+    ) => Promise<unknown>
+
+    await expect(hook({
+      callId: 'running-tool-error',
+      name: 'pwsh',
+      arguments: { command: 'Get-Date' },
+      agent: harness.agent,
+      signal: new AbortController().signal,
+    }, async () => {
+      throw Object.assign(new Error('simulated running-call failure'), { code: 'TEST_FAILURE' })
+    })).rejects.toThrow('simulated running-call failure')
+
+    const call = harness.events.find(event => event.type === 'tool/call')
+    const result = harness.events.find(event => event.type === 'tool/result')
+    expect(call?.data).toMatchObject({ callId: 'running-tool-error', turn: 2, step: 1 })
+    expect(result?.data).toMatchObject({
+      message: { toolCallId: 'running-tool-error', isError: true },
+      error: { code: 'TEST_FAILURE' },
+    })
     harness.dispose()
   })
 })
