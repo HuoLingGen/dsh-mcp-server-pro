@@ -6,6 +6,12 @@ plugin is pre-1.0, so a minor bump is a feature and a patch is a fix or docs.
 A Chinese summary of every release lives in [CHANGELOG.zh.md](./CHANGELOG.zh.md);
 this file stays the authoritative record.
 
+## 0.70.4
+
+- **Durable OAuth lifecycle audit.** Appends allow-listed, secret-free OAuth lifecycle events to `$DSH_HOME/dsh-mcp-server-pro/oauth-audit.jsonl`, rotates the active file at 10 MiB, and refuses symlink or non-regular audit targets. Audit write failures remain diagnostic-only and do not interrupt OAuth requests.
+- **Trace recovery across inbox wake-ups.** Preserves external MCP tool-call/result records when a DSH next-turn inbox message wakes an Agent, avoids treating approval/control notices as new turns, and defers trace writes until the active DSH turn can be handled safely. Adds regression coverage for concurrent calls, failed calls, duplicate lifecycle boundaries, and background tool-job wake-ups.
+- **MCP regression console.** Adds a loopback-only OAuth regression console with a constrained read-only tool loop, explicit manual-call confirmation, background-job callback testing, and post-run session trace/status/queue inspection. It does not test SSE/resource push, and a supervised live run against DSH is still required before treating the inbox event path as end-to-end verified.
+
 ## 0.70.3
 
 - **Human approval for background shell jobs.** Routes background shell mutations through the approval guard so a job cannot bypass the configured approval policy by outliving its initiating tool call.
